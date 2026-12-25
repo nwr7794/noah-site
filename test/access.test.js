@@ -57,52 +57,6 @@ test('the owner can hide and show a post', async () => {
   for (const body of [{ ids: [], public: true }, { ids: ['2'], public: true }, { ids: [2] }]) assert.equal((await site.post('/admin/visibility', body, site.owner)).status, 400);
 });
 
-test('only a signed-in owner on the site can switch a range', async () => {
-  const body = { from: '2024-01-01', to: '2026-12-31', public: false };
-  assert.equal((await site.post('/admin/visibility/range', body)).status, 404);
-  assert.equal((await site.post('/admin/visibility/range', body, { Cookie: site.cookie, Origin: 'https://evil.example' })).status, 403);
-  assert.equal((await site.get('/newest')).status, 200); // Nothing changed.
-});
-
-test('a range switch refuses a body it does not understand', async () => {
-  for (const body of [
-    { from: '', to: '', public: true },               // Both sides open would touch everything at once.
-    { from: '2025-2-9', to: '', public: true },       // Not a YYYY-MM-DD day.
-    { from: '2026-01-01', to: '2025-01-01', public: false }, // From after to.
-    { from: '2025-01-01', to: '', public: 'yes' },    // Not a boolean.
-    { to: '2025-12-31', public: true },               // A side is missing.
-  ]) {
-    const reply = await site.post('/admin/visibility/range', body, site.owner);
-    assert.equal(reply.status, 400, JSON.stringify(body));
-  }
-});
-
-test('a range switch leaves posts that already have the value alone', async () => {
-  const range = (body) => site.post('/admin/visibility/range', body, site.owner);
-  await site.db.prepare("UPDATE posts SET updated = '2000-01-01 00:00:00' WHERE id = 2").run();
-  const none = await range({ from: '2025-01-01', to: '2025-12-31', public: false }); // The only 2025 post is already private.
-  assert.deepEqual(await none.json(), { changed: 0, shown: 2, total: 3 });
-  assert.equal((await site.db.prepare('SELECT updated FROM posts WHERE id = 2').first()).updated, '2000-01-01 00:00:00');
-  const one = await range({ from: '2025-01-01', to: '2025-12-31', public: true });
-  assert.deepEqual(await one.json(), { changed: 1, shown: 3, total: 3 });
-  assert.notEqual((await site.db.prepare('SELECT updated FROM posts WHERE id = 2').first()).updated, '2000-01-01 00:00:00');
-  assert.equal((await site.get('/secret')).status, 200);
-});
-
-test('a range switch counts both end days in and lets each side stay open', async () => {
-  const range = (body) => site.post('/admin/visibility/range', body, site.owner);
-  const both = await range({ from: '2024-12-29', to: '2025-02-09', public: false }); // The end days themselves.
-  assert.deepEqual(await both.json(), { changed: 2, shown: 1, total: 3 });
-  assert.equal((await site.get('/older')).status, 404);
-  assert.equal((await site.get('/secret', site.owner)).status, 200); // Hidden from readers, still there for Noah.
-  assert.equal((await site.get('/newest')).status, 200); // 2026 is outside the range.
-  const openEnd = await range({ from: '2026-01-01', to: '', public: false });
-  assert.deepEqual(await openEnd.json(), { changed: 1, shown: 0, total: 3 });
-  const openStart = await range({ from: '', to: '2024-12-31', public: true });
-  assert.deepEqual(await openStart.json(), { changed: 1, shown: 1, total: 3 });
-  assert.equal((await site.get('/older')).status, 200);
-});
-
 test('many posts switch at once, and the answer names only those that changed', async () => {
   const ids = [1, 2, 3, ...Array.from({ length: 400 }, (_, at) => at + 1000)];
   const change = async (shown) => (await site.post('/admin/visibility', { ids, public: shown }, site.owner)).json();

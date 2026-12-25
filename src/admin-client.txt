@@ -1,80 +1,143 @@
-// Runs in the owner's browser. Each switch saves at once and flips back if the save fails.
-const status = document.querySelector('#status');
-const count = document.querySelector('#count');
-const from = document.querySelector('#from');
-const to = document.querySelector('#to');
-const rows = [...document.querySelectorAll('.admin li')].map((row) => ({ row, flip: row.querySelector('input') }));
-const buttons = [...document.querySelectorAll('[data-make]')];
+// Runs in the owner's browser. The list works like an inbox: filter, tick, act on what is ticked, undo.
+const $ = (selector) => document.querySelector(selector);
+const [count, all, picked, actions, none, toast, status, undo, search, year] =
+  ['#count', '#all', '#picked', '#actions', '#none', '#toast', '#status', '#undo', '#q', '#year'].map($);
+const tabs = [...document.querySelectorAll('[data-show]')];
+const rows = [...document.querySelectorAll('.inbox li')].map((line) => {
+  const [tick, flip] = line.querySelectorAll('input');
+  tick.checked = false;
+  flip.checked = flip.defaultChecked; // A browser can bring back old positions on a reload.
+  return { line, tick, flip, id: Number(flip.dataset.post), open: flip.checked, year: line.dataset.year, title: line.querySelector('a').textContent.toLowerCase() };
+});
+const byId = new Map(rows.map((row) => [row.id, row]));
+const visible = () => rows.filter((row) => !row.line.hidden);
+const ticked = () => rows.filter((row) => row.tick.checked);
+const posts = (n) => `${n} ${n === 1 ? 'post' : 'posts'}`;
+
+let show = 'all';
+let last = null; // The line of the last click, for shift and click.
+let busy = false;
+
+// Numbers and buttons. This never hides a line, so a post stays in view after an action.
+function draw() {
+  const scope = rows.filter(inScope);
+  const open = scope.filter((row) => row.open).length;
+  for (const tab of tabs) {
+    tab.setAttribute('aria-pressed', tab.dataset.show === show);
+    tab.querySelector('span').textContent = { all: scope.length, public: open, private: scope.length - open }[tab.dataset.show];
+  }
+  const [seen, chosen] = [visible().length, ticked().length];
+  for (const { line, tick } of rows) line.classList.toggle('ticked', tick.checked);
+  all.checked = chosen > 0 && chosen === seen;
+  all.indeterminate = chosen > 0 && chosen < seen;
+  all.disabled = busy || !seen;
+  picked.textContent = chosen ? `${chosen} selected` : posts(seen);
+  actions.hidden = !chosen;
+  none.hidden = seen > 0;
+  for (const control of [...actions.children, undo, ...rows.map((row) => row.flip)]) control.disabled = busy;
+}
+
+const words = () => search.value.trim().toLowerCase();
+const inScope = (row) => (!year.value || row.year === year.value) && row.title.includes(words());
+
+// Ticks go away with every change, so an action never touches a line that is out of sight.
+function filter() {
+  for (const row of rows) {
+    row.line.hidden = !inScope(row) || (show !== 'all' && row.open !== (show === 'public'));
+    row.tick.checked = false;
+  }
+  last = null;
+  const address = new URLSearchParams();
+  if (show !== 'all') address.set('show', show);
+  if (year.value) address.set('year', year.value);
+  if (search.value.trim()) address.set('q', search.value.trim());
+  history.replaceState(null, '', address.size ? '?' + address : location.pathname);
+  draw();
+}
+
+function clear() {
+  for (const { tick } of rows) tick.checked = false;
+  draw();
+}
+
+let timer = 0;
+let takeBack = null;
+function say(text, back = null) {
+  clearTimeout(timer);
+  takeBack = back;
+  status.textContent = text;
+  undo.hidden = !back;
+  toast.hidden = false;
+  timer = setTimeout(() => { toast.hidden = true; }, 8000);
+}
 
 async function send(path, data) {
   const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
-  if (!response.ok) throw new Error();
+  if (!response.ok) throw new Error(response.status);
   return response.json();
 }
 
-// While a date is picked, the list shows only that range and each button says how many posts it would move.
-let askAgain = null;
-let askTimer = 0;
-
-function refresh() {
-  clearTimeout(askTimer);
-  askAgain = null;
-  const picking = !!(from.value || to.value);
-  const shown = rows.filter(({ row, flip }) => {
-    const inside = (!from.value || row.dataset.date >= from.value) && (!to.value || row.dataset.date <= to.value);
-    row.hidden = picking && !inside;
-    return inside;
-  });
-  for (const button of buttons) {
-    const make = button.dataset.make === 'public';
-    const would = shown.filter(({ flip }) => flip.checked !== make).length;
-    button.textContent = picking ? `Make ${would} ${button.dataset.make}` : `Make ${button.dataset.make}`;
-    button.disabled = !picking || would === 0;
-  }
-}
-
-async function press(button) {
-  if (askAgain !== button) {
-    if (askAgain) refresh();
-    askAgain = button;
-    button.textContent = 'Tap again to confirm';
-    askTimer = setTimeout(refresh, 4000);
-    return;
-  }
-  clearTimeout(askTimer);
-  askAgain = null;
-  const make = button.dataset.make === 'public';
-  const moving = rows.filter(({ row }) => !row.hidden);
-  button.disabled = true;
+async function save(ids, open, undoable = true) {
+  const focus = document.activeElement;
+  busy = true;
+  draw();
   try {
-    const { changed, shown, total } = await send('/admin/visibility/range', { from: from.value, to: to.value, public: make });
-    for (const { flip } of moving) flip.checked = make;
+    const { changed, shown, total } = await send('/admin/visibility', { ids, public: open });
+    for (const id of ids) byId.get(id).open = open;
+    for (const { tick } of rows) tick.checked = false;
     count.textContent = `${shown} of ${total} are public`;
-    status.textContent = `${changed} ${changed === 1 ? 'post is' : 'posts are'} now ${button.dataset.make}`;
+    const word = open ? 'public' : 'private';
+    say(changed.length ? `${posts(changed.length)} ${changed.length === 1 ? 'is' : 'are'} now ${word}` : `Already ${word}`,
+      undoable && changed.length ? () => save(changed, !open, false) : null);
   } catch {
-    status.textContent = 'That did not save. Try again.';
+    say('That did not save. Try again.');
   }
-  refresh();
+  for (const id of ids) byId.get(id).flip.checked = byId.get(id).open;
+  busy = false;
+  draw();
+  if (focus.isConnected && focus.offsetParent) focus.focus({ preventScroll: true });
 }
 
-for (const button of buttons) button.addEventListener('click', () => press(button));
-for (const input of [from, to]) input.addEventListener('input', refresh);
-refresh();
+for (const tab of tabs) tab.addEventListener('click', () => { show = tab.dataset.show; filter(); });
+search.addEventListener('input', filter);
+year.addEventListener('change', filter);
+undo.addEventListener('click', () => takeBack?.());
+actions.addEventListener('click', ({ target }) => {
+  if (target.dataset.make) save(ticked().map((row) => row.id), target.dataset.make === 'public');
+  else if (target.id === 'clear') clear();
+});
+// As in Gmail: with some lines ticked, this box takes the ticks away.
+all.addEventListener('click', () => {
+  const on = !ticked().length;
+  for (const { tick } of visible()) tick.checked = on;
+  draw();
+});
+for (const row of rows) {
+  row.tick.addEventListener('click', ({ shiftKey }) => {
+    if (shiftKey && last) {
+      const lines = visible();
+      const [from, to] = [lines.indexOf(last), lines.indexOf(row)].sort((a, b) => a - b);
+      for (const { tick } of lines.slice(from, to + 1)) tick.checked = row.tick.checked;
+    }
+    last = row;
+    draw();
+  });
+  row.flip.addEventListener('change', () => save([row.id], row.flip.checked));
+}
 
-document.addEventListener('change', async ({ target }) => {
-  const { post, setting } = target.dataset;
-  if (!post && !setting) return;
+document.querySelector('.setting').addEventListener('change', async ({ target }) => {
   target.disabled = true;
   try {
-    if (post) {
-      const { shown, total } = await send('/admin/visibility', { ids: [Number(post)], public: target.checked });
-      count.textContent = `${shown} of ${total} are public`;
-    } else await send('/admin/settings', { name: setting, on: target.checked });
-    status.textContent = '';
+    await send('/admin/settings', { name: target.dataset.setting, on: target.checked });
   } catch {
     target.checked = !target.checked;
-    status.textContent = 'That did not save. Try again.';
+    say('That did not save. Try again.');
   }
-  refresh();
   target.disabled = false;
 });
+
+const address = new URLSearchParams(location.search);
+show = tabs.some((tab) => tab.dataset.show === address.get('show')) ? address.get('show') : 'all';
+search.value = address.get('q') || '';
+year.value = [...year.options].some((option) => option.value === address.get('year')) ? address.get('year') : '';
+filter();
