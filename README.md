@@ -15,7 +15,8 @@ One Cloudflare Worker builds each page as plain HTML from one D1 database. Reade
 | `/2024/12/29/<slug>/` | Old WordPress links. They lead to the post if it is public. |
 | `/about`, `/projects` | Fixed pages in [src/pages.js](src/pages.js). About is hidden until its admin switch is on. |
 | `/feed.xml`, `/sitemap.xml`, `/robots.txt` | For feed readers and search engines. Public posts only. |
-| `/admin` | For Noah: switch posts between public and private, one by one or by date range. Also the switches for the About page and for subscriber emails, which send nothing yet. |
+| `/search?q=` | Search in titles and text. Readers find only public posts. |
+| `/admin` | For Noah: filter posts and switch them between public and private, one or many at once, with undo. The owner also gets a switch on each post. Also the switches for the About page and for subscriber emails, which send nothing yet. |
 | `/api/...` | The one way in for content, for signed calls from Brain |
 
 | Folder | What is in it |

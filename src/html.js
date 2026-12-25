@@ -5,7 +5,7 @@ import { escape } from './text.js';
 const SITE = 'Robbie.life';
 const SITE_URL = 'https://robbie.life';
 const DESCRIPTION = "Noah's blog, projects and notes.";
-const NAV = [['/', 'Blog'], ['/about', 'About'], ['/projects', 'Projects']];
+const NAV = [['/', 'Blog'], ['/about', 'About'], ['/projects', 'Projects'], ['/search', 'Search']];
 
 export function page({ title, path = '/', body, description = DESCRIPTION, type = 'website', status = 200, owner = false, about = false, script = '', noindex = false }) {
   const nav = NAV.filter(([href]) => about || href !== '/about').map(([href, name]) => `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${name}</a>`);

@@ -14,14 +14,18 @@ const decodeEntity = (_, entity) => {
   return ENTITIES[entity.toLowerCase()] ?? `&${entity};`;
 };
 
-export function summary(html) {
-  const text = String(html)
+// The words of a post, without tags.
+export const plain = (html) =>
+  String(html)
     .replace(/<!--[^]*?-->/g, ' ')
     .replace(/<\/?(?:a|abbr|b|code|del|em|i|mark|s|small|span|strong|sub|sup|u)\b[^>]*>/gi, '') // Inside a sentence: no space.
     .replace(/<[^>]*>/g, ' ')
     .replace(/&(#(?:x[\da-f]+|\d+)|[a-z][\da-z]+);/gi, decodeEntity)
     .replace(/\s+/g, ' ')
     .trim();
+
+export function summary(html) {
+  const text = plain(html);
   if (text.length <= 155) return text;
   const start = text.slice(0, 155);
   const end = start.lastIndexOf(' ');

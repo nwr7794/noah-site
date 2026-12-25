@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 import { escape, summary } from '../src/text.js';
 import { start } from './site.js';
 
-const PAGES = { home: '/', post: '/older', about: '/about', projects: '/projects', missing: '/nothing-here', admin: '/admin' };
+const PAGES = { home: '/', post: '/older', about: '/about', projects: '/projects', search: '/search?q=old', missing: '/nothing-here', admin: '/admin' };
 let site, browser;
 before(async () => {
   site = await start();

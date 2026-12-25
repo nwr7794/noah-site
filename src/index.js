@@ -9,6 +9,7 @@ import { favicon, robots, sitemap } from './crawl.js';
 import { feed } from './feed.js';
 import { missing, page } from './html.js';
 import { about, projects } from './pages.js';
+import { search } from './search.js';
 import { isOn } from './settings.js';
 
 const OWNER = {
@@ -48,6 +49,7 @@ async function route(request, env) {
   if (pathname === '/') return list(env, view);
   if (pathname === '/about') return view.about || owner ? page({ title: 'About', path: pathname, noindex: !view.about, ...view, body: about }) : missing(view);
   if (pathname === '/projects') return page({ title: 'Projects', path: pathname, ...view, body: projects });
+  if (pathname === '/search') return search(request, env, view);
   let match;
   if ((match = /^\/images\/([\w.-]+)$/.exec(pathname))) return image(env, match[1], view);
   if ((match = /^\/\d{4}\/\d{2}\/\d{2}\/([\w-]+)\/?$/.exec(pathname))) return oldLink(env, match[1], view);
