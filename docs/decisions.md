@@ -2,6 +2,10 @@
 
 Newest first. Add a dated line when Noah decides something or a choice would surprise the next person.
 
+## 2026-12-25 · Shared workers
+
+Independent tasks can build together with separate file lists. Keep changes to shared visibility logic in order. Review each result before release.
+
 ## From Noah, 2026-12-25, after the first look
 
 - A wider layout. It went from 640 to 860 pixels.

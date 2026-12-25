@@ -22,7 +22,7 @@ These rules come from Noah and apply to every project.
 - **Just enough security.** Keep private data private and keep software current. Add no layer that slows development without a clear need.
 - **No secrets or personal data in the repository.** This covers code, tests, issues, logs and screenshots. Use made-up samples.
 - **One place for keys.** Noah adds or replaces a key only on Brain's Connections page. Never ask for a key in a chat or a file.
-- **Cheap models build, strong models lead.** Claude or Codex plans, reviews and does the hard work. Low-cost workers build small labelled issues. A worker sees only the issue and this repository, so put what it needs there.
+- **Cheap models build, strong models lead.** Claude or Codex plans, reviews and does the hard work. Handle trivial reversible edits directly when delegation would take longer. Low-cost workers build small labelled issues. A worker sees only the issue and this repository, so put what it needs there.
 - **Minimum viable tests.** Test what would break silently or do harm: access, writes, lost content and wrong data. Prefer one test per behavior. Delete tests with the code they cover.
 - **Judge the real result.** Run `./check.sh`, then look at the page, the flow or the data itself. Never weaken a check to pass. Say what you did not test.
 - **Walk through visible changes.** Before a release that changes what a person sees or does, Claude or Codex uses the finished app in a browser, at phone and desktop width. This is the last step. Workers skip it.

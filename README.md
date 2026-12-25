@@ -4,6 +4,8 @@ Noah's personal site: a blog, an About page and a Projects page. It replaces the
 
 **Status:** in progress. The preview is at [robbie-life.nwr7794.workers.dev](https://robbie-life.nwr7794.workers.dev). robbie.life still shows WordPress until Noah says to switch. Open work is in the [project issue](https://github.com/nwr7794/noah-site/issues?q=label%3Aproject).
 
+Shared [project workers](https://github.com/nwr7794/brain-functions/blob/main/.github/worker/README.md) can build up to three independent tasks together. Worker-only changes skip site deployment.
+
 ## How it works
 
 One Cloudflare Worker builds each page as plain HTML from one D1 database. Readers get one small file: no framework, no web fonts, no JavaScript and no tracking. Only the admin page uses a script.

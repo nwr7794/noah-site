@@ -1,9 +1,10 @@
-"""Build one GitHub issue with a cheap model. The README beside this file explains the system.
+"""Build independent GitHub issues on isolated runners. The README beside this file explains the system.
 
-pick      choose the next ready issue
+pick      choose up to three ready issues
 work      run the model and the checks, with read access only
 publish   push the result for review, or move the task up a level, then report to Mission Control
 """
+from datetime import datetime
 import json
 import os
 import re
@@ -85,7 +86,7 @@ def ready():
     """Labelled tasks with nothing open in front of them, oldest first."""
     tasks = [i for level in UP for i in listing(f"issues?state=open&labels=worker:{level}") if "pull_request" not in i]
     for issue in sorted(tasks, key=lambda i: i["number"]):
-        if trusted(issue) and "needs-noah" not in labels(issue):
+        if trusted(issue) and not labels(issue).intersection({"needs-noah", "worker:review", "worker:hard"}):
             if unblocked(issue):
                 yield issue
 
@@ -166,20 +167,57 @@ def output(**values):
         file.writelines(f"{name}={value}\n" for name, value in values.items())
 
 
+def scope(issue):
+    """Only explicit, exact repository paths grant permission to batch."""
+    lines = re.findall(r"^<!-- parallel: ([a-zA-Z0-9_./ -]+) -->$", issue["body"] or "", re.M)
+    if len(lines) != 1 or level_of(issue) != "easy":
+        return set()
+    paths = set(lines[0].split())
+    if any(path.startswith(("/", "-")) or str(Path(path)) != path or
+           any(part in ("", ".", "..", ".git") for part in path.split("/")) or
+           path.split("/")[0] in PROTECTED for path in paths):
+        return set()
+    return paths
+
+
+def batch(issues, limit):
+    chosen, used = [], set()
+    for issue in issues:
+        paths = scope(issue)
+        if chosen and (not paths or any(a == b or a.startswith(b + "/") or b.startswith(a + "/")
+                                        for a in used for b in paths)):
+            continue
+        if any(i["number"] == issue["number"] for i in chosen):
+            continue
+        chosen.append(issue)
+        used.update(paths)
+        if not paths or len(chosen) >= min(limit, 3):
+            break
+    return chosen
+
+
 def pick():
-    if os.getenv("GITHUB_EVENT_NAME") == "schedule" and any(for_claude(tasks) for _, tasks in projects()):
+    status = snapshot()
+    scheduled = os.getenv("GITHUB_EVENT_NAME") == "schedule"
+    if (scheduled and any(for_claude(tasks) for _, tasks in projects())) or any(p["since"] and time.time() - datetime.fromisoformat(p["since"]).timestamp() >= 300
+                        for p in status["projects"]):
         output(remind="yes")
-    issue = next(ready(), None)
-    if not issue:
-        brain("report", snapshot())
-        return print("No task is ready.")
-    comments = [c["body"] for c in listing(f"issues/{issue['number']}/comments") if trusted(c)]
+    reply = brain("report", status) or {}
+    issues = batch(ready(), reply.get("parallel", 1))
     OUT.mkdir(exist_ok=True)
-    task = dict(number=issue["number"], title=issue["title"], body=issue["body"] or "", level=level_of(issue),
-                branch=branch_for(issue), comments=[c[:6000] for c in comments[-3:]])
-    (OUT / "task.json").write_text(json.dumps(task))
-    output(issue=issue["number"], level=task["level"])
-    print(f"Next task: #{issue['number']} ({task['level']})")
+    for slot, issue in enumerate(issues, 1):
+        comments = [c["body"] for c in listing(f"issues/{issue['number']}/comments") if trusted(c)]
+        task = dict(number=issue["number"], title=issue["title"], body=issue["body"] or "", level=level_of(issue),
+                    branch=branch_for(issue), comments=[c[:6000] for c in comments[-3:]],
+                    paths=sorted(scope(issue)) if len(issues) > 1 else [])
+        name = f"task-{slot}.json"
+        (OUT / name).write_text(json.dumps(task))
+        output(**{f"slot{slot}": issue["number"]})
+        print(f"Task {slot}: #{issue['number']} ({task['level']})")
+
+
+def run_id(number):
+    return f"{os.environ['GITHUB_RUN_ID']}.{os.getenv('GITHUB_RUN_ATTEMPT', '1')}.{number}"
 
 
 def git(*args, cwd=TREE):
@@ -366,7 +404,7 @@ def work():
     task = json.loads((OUT / "task.json").read_text())
     result = dict(outcome="paused", note="", summary="", cost=0.0, tokens=0, model="", started=int(time.time()))
     try:
-        access = brain("key", dict(number=task["number"], title=task["title"], level=task["level"], url=RUN))
+        access = brain("key", dict(id=run_id(task["number"]), number=task["number"], title=task["title"], level=task["level"], url=RUN))
         if access.get("paused"):
             raise Paused(access["paused"])
         print(f"::add-mask::{access['key']}")
@@ -423,14 +461,18 @@ def refresh():
     output(refreshed="yes")
 
 
-def push(task, base):
-    """Add the commit to the project branch and return its ID, or nothing if other new work conflicts with it."""
-    # Recheck the task and its destination in the trusted publisher.
-    if not re.fullmatch(r"project/[1-9][0-9]*", task["branch"]) or not re.fullmatch(r"[0-9a-f]{40}", base):
-        return None
+def current_task(task):
     issue = github(f"issues/{task['number']}")
-    if (not trusted(issue) or issue["state"] != "open" or level_of(issue) != task["level"]
-            or "needs-noah" in labels(issue) or branch_for(issue) != task["branch"]):
+    return (trusted(issue) and issue["state"] == "open" and level_of(issue) == task["level"]
+            and not labels(issue).intersection({"needs-noah", "worker:review", "worker:hard"})
+            and unblocked(issue) and issue["title"] == task["title"] and (issue["body"] or "") == task["body"]
+            and branch_for(issue) == task["branch"])
+
+
+def push(task, base):
+    """Only the trusted publisher can append a checked commit to the intended branch."""
+    if (not re.fullmatch(r"project/[1-9][0-9]*", task["branch"])
+            or not re.fullmatch(r"[0-9a-f]{40}", base) or not current_task(task)):
         return None
     head = subprocess.run(["git", "rev-parse", "-q", "--verify", f"refs/remotes/origin/{task['branch']}"],
                           capture_output=True, text=True).stdout.strip()
@@ -445,6 +487,10 @@ def push(task, base):
     def protected(revision):
         return git("diff", "--no-renames", "--name-only", expected, revision, "--", *PROTECTED, cwd=".")
 
+    if task.get("paths"):
+        changed = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", expected, result])
+        if not set(changed.rstrip(b"\0").split(b"\0")).issubset(p.encode() for p in task["paths"]):
+            return None
     if protected(result):
         return None
     git("checkout", "-q", "--detach", expected, cwd=".")
@@ -483,6 +529,8 @@ def publish():
     result = json.loads(file.read_text()) if file.exists() else dict(
         outcome="failed", note="The job stopped before it finished.", summary="", cost=None, tokens=0, model="", seconds=0)
     number, level = task["number"], task["level"]
+    if not current_task(task):
+        result.update(outcome="paused", note="Task changed while building. Check the new task before retrying.")
     if result["outcome"] == "done":
         result["commit"] = push(task, result["base"])
         if not result["commit"]:
@@ -503,17 +551,21 @@ def publish():
     elif result["outcome"] == "done" or result["outcome"] == "failed" and UP[level] == "hard":
         wake(project, for_claude(listing(f"issues/{project}/sub_issues")) or f"Look at #{number}.")
     brain("report", snapshot() | {"run": dict(
-        id=f"{os.environ['GITHUB_RUN_ID']}.{os.getenv('GITHUB_RUN_ATTEMPT', '1')}", number=number, title=task["title"],
+        id=run_id(number), number=number, title=task["title"],
         level=level, url=RUN, **{k: result[k] for k in ("outcome", "model", "cost", "tokens", "seconds")},
         tries=result.get("tries", 0), refreshed=result.get("refreshed", False),
         reason=result.get("reason", "interrupted") if result["outcome"] == "failed" else "",
         # Check output can hold project data, so only a pause reason leaves GitHub.
         note=result["note"] if result["outcome"] == "paused" else "")})
     # A pause would stop the next task too. The schedule tries again later.
+    output(paused="yes" if result["outcome"] == "paused" else "no")
+
+
+def continue_queue():
     waiting = github("actions/workflows/worker.yml/runs?status=pending&per_page=1")["total_count"]
-    if result["outcome"] != "paused" and not waiting and next(ready(), None):
+    if not waiting and next(ready(), None):
         github("actions/workflows/worker.yml/dispatches", {"ref": "main"})
 
 
 if __name__ == "__main__":
-    {"refresh": refresh, "pick": pick, "work": work, "publish": publish, "remind": remind}[sys.argv[1]]()
+    {"continue": continue_queue, "refresh": refresh, "pick": pick, "work": work, "publish": publish, "remind": remind}[sys.argv[1]]()

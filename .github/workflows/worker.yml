@@ -1,4 +1,4 @@
-# Builds one labelled issue with a cheap model, then starts the next one. See https://github.com/nwr7794/brain-functions/blob/main/.github/worker/README.md. Copies in other projects come from there.
+# Build independent tasks together. Refresh and publish each in order.
 name: Worker
 on:
   issues:
@@ -11,128 +11,231 @@ concurrency:
   group: worker
   queue: max  # A cancelled run would send an email.
 jobs:
-  work:
+  pick:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    # Read access only. The model runs here.
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
       issues: read
       id-token: write
     outputs:
-      issue: ${{ steps.pick.outputs.issue }}
+      one: ${{ steps.pick.outputs.slot1 }}
+      two: ${{ steps.pick.outputs.slot2 }}
+      three: ${{ steps.pick.outputs.slot3 }}
       remind: ${{ steps.pick.outputs.remind }}
     steps:
-      - uses: actions/checkout@v4
+      - &checkout
+        uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - &python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Choose the next task
-        id: pick
+      - id: pick
         env:
           GH_TOKEN: ${{ github.token }}
         run: python .github/worker/worker.py pick
-      - name: Keep the task
-        if: steps.pick.outputs.issue
+      - if: steps.pick.outputs.slot1
         uses: actions/upload-artifact@v4
         with:
-          name: task
-          path: out/task.json
+          name: tasks
+          path: out/task-*.json
+          if-no-files-found: error
           retention-days: 7
-      - name: Install OpenCode
-        if: steps.pick.outputs.issue
-        run: npm install -g opencode-ai@1.19.6
-      - name: Build and check
-        if: steps.pick.outputs.issue
-        run: python .github/worker/worker.py work
-      - name: Keep the result
-        if: always() && steps.pick.outputs.issue
+  build1:
+    needs: pick
+    if: needs.pick.outputs.one
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SLOT: '1'
+    steps: &build
+      - *checkout
+      - *python
+      - &tasks
+        uses: actions/download-artifact@v4
+        with:
+          name: tasks
+          path: inputs
+      - &select
+        run: mkdir -p out && cp "inputs/task-$SLOT.json" out/task.json
+      - run: npm install -g opencode-ai@1.19.6
+      - run: python .github/worker/worker.py work
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: result
+          name: result-${{ env.SLOT }}
           path: |
             out/result.json
             out/work.bundle
           if-no-files-found: ignore
           retention-days: 7
-  refresh:
-    needs: work
-    if: needs.work.outputs.issue
+  build2:
+    needs: pick
+    if: needs.pick.outputs.two
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SLOT: '2'
+    steps: *build
+  build3:
+    needs: pick
+    if: needs.pick.outputs.three
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SLOT: '3'
+    steps: *build
+  refresh1:
+    needs: build1
+    if: always() && needs.build1.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     permissions:
       contents: read
+    env:
+      SLOT: '1'
     outputs:
       updated: ${{ steps.retry.outputs.refreshed }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+    steps: &refresh
+      - *checkout
+      - *python
+      - *tasks
+      - *select
       - uses: actions/download-artifact@v4
         with:
+          name: result-${{ env.SLOT }}
           path: out
-          merge-multiple: true
-      - name: Reapply stale work and rerun checks without keys
-        id: retry
+      - id: retry
         run: python .github/worker/worker.py refresh
       - uses: actions/upload-artifact@v4
         if: steps.retry.outputs.refreshed
         with:
-          name: refreshed
+          name: refreshed-${{ env.SLOT }}
           path: |
             out/result.json
             out/work.bundle
           retention-days: 7
-  publish:
-    needs: [work, refresh]
-    if: always() && needs.work.outputs.issue
+  publish1:
+    needs: [pick, build1, refresh1]
+    if: always() && needs.pick.outputs.one
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
+    permissions: &publisher
       contents: write
       issues: write
-      actions: write
       statuses: write
       pull-requests: read
       id-token: write
-    steps:
+    env:
+      SLOT: '1'
+      UPDATED: ${{ needs.refresh1.result == 'success' && needs.refresh1.outputs.updated == 'yes' }}
+    outputs:
+      paused: ${{ steps.publish.outputs.paused }}
+    steps: &publish
       - uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+      - *python
+      - *tasks
+      - *select
       - uses: actions/download-artifact@v4
         with:
+          pattern: '*-${{ env.SLOT }}'
           path: artifacts
-      - name: Use the checked result and the original task
-        env:
-          UPDATED: ${{ needs.refresh.result == 'success' && needs.refresh.outputs.updated == 'yes' }}
+      - name: Choose the checked result
         run: |
-          mkdir -p out
-          cp artifacts/task/task.json out/
-          result=artifacts/result
-          if [ "$UPDATED" = true ]; then result=artifacts/refreshed; fi
+          result="artifacts/result-$SLOT"
+          if [ "$UPDATED" = true ]; then result="artifacts/refreshed-$SLOT"; fi
           if [ -f "$result/result.json" ]; then cp "$result/result.json" out/; fi
           if [ -f "$result/work.bundle" ]; then cp "$result/work.bundle" out/; fi
-      - name: Publish and report
+      - id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: python .github/worker/worker.py publish
+  refresh2:
+    needs: [build2, publish1]
+    if: always() && needs.build2.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    env:
+      SLOT: '2'
+    outputs:
+      updated: ${{ steps.retry.outputs.refreshed }}
+    steps: *refresh
+  publish2:
+    needs: [pick, build2, refresh2]
+    if: always() && needs.pick.outputs.two
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: *publisher
+    env:
+      SLOT: '2'
+      UPDATED: ${{ needs.refresh2.result == 'success' && needs.refresh2.outputs.updated == 'yes' }}
+    outputs:
+      paused: ${{ steps.publish.outputs.paused }}
+    steps: *publish
+  refresh3:
+    needs: [build3, publish2]
+    if: always() && needs.build3.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    env:
+      SLOT: '3'
+    outputs:
+      updated: ${{ steps.retry.outputs.refreshed }}
+    steps: *refresh
+  publish3:
+    needs: [pick, build3, refresh3]
+    if: always() && needs.pick.outputs.three
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: *publisher
+    env:
+      SLOT: '3'
+      UPDATED: ${{ needs.refresh3.result == 'success' && needs.refresh3.outputs.updated == 'yes' }}
+    outputs:
+      paused: ${{ steps.publish.outputs.paused }}
+    steps: *publish
+  next:
+    needs: [pick, publish1, publish2, publish3]
+    if: >-
+      always() && needs.pick.outputs.one && !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') && needs.publish1.outputs.paused == 'no' &&
+      needs.publish2.outputs.paused != 'yes' && needs.publish3.outputs.paused != 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+      issues: read
+    steps:
+      - *checkout
+      - *python
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/worker/worker.py continue
   remind:
-    needs: work
-    if: always() && needs.work.outputs.remind
+    needs: pick
+    if: always() && needs.pick.outputs.remind
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -145,6 +248,7 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - *python
       - name: Ask for the review again
         env:
           GH_TOKEN: ${{ github.token }}
