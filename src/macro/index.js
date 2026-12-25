@@ -36,7 +36,7 @@ async function details(env, chart, range, view) {
   const ids = [...new Set([...chart.lines.flatMap((line) => [line.series, line.over]).filter(Boolean), 'USREC'])];
   const source = ids.map((id) => `<a href="https://fred.stlouisfed.org/series/${id}">${id}</a>`).join(', ');
   return page({ title: chart.title, path, noindex: true, ...view, body: `<p class="back"><a href="/macro?range=${range}">← Macro</a></p><h1>${escape(chart.title)}</h1>` +
-    `<p class="soft">${escape(chart.about)}</p>${tabs(path, range)}<div class="chart">${picture}</div>${values}<p class="soft">Source: Shaded: US recessions. FRED, ${source}</p>${CREDIT}` });
+    `<p class="soft">${escape(chart.about)}</p>${tabs(path, range)}<div class="chart">${picture}</div>${values}<p class="soft">Shaded: US recessions. Source: FRED, ${source}</p>${CREDIT}` });
 }
 
 async function picture(env, chart, range, size) {
