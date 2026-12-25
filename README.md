@@ -36,13 +36,13 @@ Needs Node 22.
 ```sh
 npm ci
 npx playwright install chromium   # once
-npm run dev                       # sample posts and an owner sign-in link
+npm run dev                       # 150 made-up posts and an owner sign-in link
 ./check.sh                        # screenshots go to out/
 ```
 
 ## Release
 
-A push to `main` runs [Release](.github/workflows/deploy.yml): checks, database changes, code, then a check of the live site. Undo a bad release with `git revert`. To copy the WordPress posts again, run Release by hand with **import**. It updates text and never changes what is public.
+First, Claude or Codex uses the finished site in a browser if the change is visible. See [AGENTS.md](AGENTS.md). Then a push to `main` runs [Release](.github/workflows/deploy.yml): checks, database changes, code, then a check of the live site. Undo a bad release with `git revert`. To copy the WordPress posts again, run Release by hand with **import**. It updates text and never changes what is public.
 
 ## Access
 
