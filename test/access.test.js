@@ -102,3 +102,19 @@ test('a range switch counts both end days in and lets each side stay open', asyn
   assert.deepEqual(await openStart.json(), { changed: 1, shown: 1, total: 3 });
   assert.equal((await site.get('/older')).status, 200);
 });
+
+test('only the owner can save the subscriber email switch and it keeps its position', async () => {
+  const initial = await site.get('/admin', site.owner);
+  const initialPage = await initial.text();
+  assert.match(initialPage, /Email subscribers about new posts/);
+  assert.match(initialPage, /No email service is connected yet, so nothing is sent\./);
+  assert.equal((await site.post('/admin/emails', { on: true }, { Origin: site.origin })).status, 404);
+  assert.equal((await site.post('/admin/emails', { on: 'yes' }, site.owner)).status, 400);
+  const saved = await site.post('/admin/emails', { on: true }, site.owner);
+  assert.deepEqual(await saved.json(), { on: true });
+  assert.equal((await site.db.prepare("SELECT value FROM settings WHERE name = 'email_subscribers'").first()).value, 'on');
+  for (let reload = 0; reload < 2; reload++) {
+    const page = await (await site.get('/admin', site.owner)).text();
+    assert.match(page, /data-email[^>]* checked/);
+  }
+});

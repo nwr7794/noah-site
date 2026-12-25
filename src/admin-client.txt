@@ -62,6 +62,18 @@ for (const input of [from, to]) input.addEventListener('input', refresh);
 refresh();
 
 document.addEventListener('change', async ({ target }) => {
+  if (target.hasAttribute('data-email')) {
+    target.disabled = true;
+    try {
+      await send('/admin/emails', { on: target.checked });
+      status.textContent = '';
+    } catch {
+      target.checked = !target.checked;
+      status.textContent = 'That did not save. Try again.';
+    }
+    target.disabled = false;
+    return;
+  }
   if (!target.dataset.post) return;
   target.disabled = true;
   try {

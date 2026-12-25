@@ -4,11 +4,14 @@ import { escape, longDay } from './text.js';
 
 export async function admin(env) {
   const { results } = await env.DB.prepare('SELECT id, slug, title, date, public FROM posts ORDER BY date DESC, id DESC').all();
+  const emailSetting = await env.DB.prepare('SELECT value FROM settings WHERE name = ?').bind('email_subscribers').first();
   const rows = results.map((post) =>
     `<li data-date="${post.date}"><span><a href="/${post.slug}">${escape(post.title)}</a><br><time datetime="${post.date}">${longDay(post.date)}</time></span>` +
     `<input type="checkbox" role="switch" data-post="${post.id}" aria-label="Public: ${escape(post.title)}"${post.public ? ' checked' : ''}></li>`);
   const shown = results.filter((post) => post.public).length;
-  const body = `<h1>Posts</h1><p class="soft" id="count">${shown} of ${results.length} are public</p>
+  const body = `<ul class="list"><li><span>Email subscribers about new posts<br><span class="soft">No email service is connected yet, so nothing is sent.</span></span>
+<input type="checkbox" role="switch" data-email aria-label="Email subscribers about new posts"${emailSetting?.value === 'on' ? ' checked' : ''}></li></ul>
+<h1>Posts</h1><p class="soft" id="count">${shown} of ${results.length} are public</p>
 <p id="status" role="status"></p>
 <div class="range">
 <label>From <input type="date" id="from"></label>
@@ -31,6 +34,14 @@ export async function setVisibility(request, env) {
   const change = await env.DB.prepare('UPDATE posts SET public = ?, updated = CURRENT_TIMESTAMP WHERE id = ?').bind(shown ? 1 : 0, id).run();
   if (!change.meta.changes) return reply({ error: 'No such post' }, 404);
   return reply(await totals(env));
+}
+
+// {on}. Saves the subscriber email switch without connecting an email service.
+export async function setEmailSubscribers(request, env) {
+  const data = await request.json().catch(() => null);
+  if (!data || typeof data.on !== 'boolean') return reply({ error: 'Bad request' }, 400);
+  await env.DB.prepare('UPDATE settings SET value = ? WHERE name = ?').bind(data.on ? 'on' : 'off', 'email_subscribers').run();
+  return reply({ on: data.on });
 }
 
 // {from, to, public}. Every post between the two days, both counted in. An empty side is open.
