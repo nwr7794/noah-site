@@ -370,14 +370,35 @@ def work():
 
 def push(task, base):
     """Add the commit to the project branch and return its ID, or nothing if other new work conflicts with it."""
-    git("fetch", "-q", str((OUT / "work.bundle").resolve()), "refs/heads/worker-result:refs/heads/worker-result", cwd=".")
+    # Recheck the task and its destination in the trusted publisher.
+    if not re.fullmatch(r"project/[1-9][0-9]*", task["branch"]) or not re.fullmatch(r"[0-9a-f]{40}", base):
+        return None
+    issue = github(f"issues/{task['number']}")
+    if (not trusted(issue) or issue["state"] != "open" or level_of(issue) != task["level"]
+            or "needs-noah" in labels(issue) or branch_for(issue) != task["branch"]):
+        return None
     head = subprocess.run(["git", "rev-parse", "-q", "--verify", f"refs/remotes/origin/{task['branch']}"],
                           capture_output=True, text=True).stdout.strip()
-    git("checkout", "-q", "--detach", head or base, cwd=".")
+    expected = head or git("rev-parse", "refs/remotes/origin/main", cwd=".")
+    if base != expected:
+        return None
+    result = "refs/heads/worker-result"
+    git("fetch", "-q", "--no-tags", str((OUT / "work.bundle").resolve()), f"{result}:{result}", cwd=".")
+    if git("show", "-s", "--format=%P", result, cwd=".") != expected:
+        return None
+
+    def protected(revision):
+        return git("diff", "--no-renames", "--name-only", expected, revision, "--", *PROTECTED, cwd=".")
+
+    if protected(result):
+        return None
+    git("checkout", "-q", "--detach", expected, cwd=".")
     try:
         git("-c", "user.name=Brain worker", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
             "cherry-pick", "refs/heads/worker-result", cwd=".")
     except subprocess.CalledProcessError:
+        return None
+    if protected("HEAD"):
         return None
     git("push", "-q", "origin", f"HEAD:refs/heads/{task['branch']}", cwd=".")
     return git("rev-parse", "HEAD", cwd=".")
@@ -410,7 +431,7 @@ def publish():
     if result["outcome"] == "done":
         result["commit"] = push(task, result["base"])
         if not result["commit"]:
-            result.update(outcome="failed", note="Newer work on the project branch conflicts with this change.")
+            result.update(outcome="failed", note="The publisher rejected a stale, conflicting or disallowed change.")
     cost = "unknown" if result["cost"] is None else f"${result['cost']:.3f}"
     facts = f"{result['model'] or level} · {cost} · [run]({RUN})"
     if result["outcome"] == "done":

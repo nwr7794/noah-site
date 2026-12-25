@@ -1,4 +1,4 @@
-# Builds one labelled issue with a cheap model, then starts the next one. Copied from nwr7794/brain-functions, which explains it.
+# Builds one labelled issue with a cheap model, then starts the next one. See https://github.com/nwr7794/brain-functions/blob/main/.github/worker/README.md. Copies in other projects come from there.
 name: Worker
 on:
   issues:
