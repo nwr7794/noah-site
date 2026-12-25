@@ -12,14 +12,15 @@ export const POSTS = [
   [3, 'older', 'Older', '2024-12-29', '<p>Old <img src="/images/a.png" alt=""></p>', 1],
 ];
 
-export async function start({ port = 0, posts = POSTS, persist = false } = {}) {
+// fred: the address of a stand-in FRED. test/fred.js makes one. Tests never call the real one.
+export async function start({ port = 0, posts = POSTS, persist = false, fred } = {}) {
   const { outputFiles } = await build({
     entryPoints: [new URL('src/index.js', root).pathname], bundle: true, format: 'esm', write: false,
     loader: { '.css': 'text', '.txt': 'text' },
   });
   const worker = new Miniflare(convertV4MiniflareOptions({
     modules: true, script: outputFiles[0].text, compatibilityDate: '2026-12-01', port, cf: false,
-    bindings: { ...env, SIGN_IN: 'https://sign-in.example/' },
+    bindings: { ...env, SIGN_IN: 'https://sign-in.example/', ...(fred && { FRED: fred, FRED_API_KEY: 'made-up-key' }) },
     d1Databases: ['DB'], d1Persist: persist,
   }));
   const db = await worker.getD1Database('DB');

@@ -3,6 +3,7 @@
 Read [README.md](README.md) for how the site works and [docs/decisions.md](docs/decisions.md) for what Noah wants. Then change only what the task needs.
 
 - **Privacy comes first.** A private post must look exactly like a missing one: page, old link, image, list and feed. Every query that a visitor can reach needs `public = 1`. This repository is public, so post text and names from posts must never appear in it.
+- **Macro is private too.** Everything under `/macro` is for the owner only. Never store, cache or log what FRED returns. Tests use the made-up numbers in [test/fred.js](test/fred.js).
 - **Keep it light.** No framework, no web fonts, no client script on public pages, no request to another site, and no new package without a clear need. Each public page stays under 14 kB before images.
 - **Keep the look.** Reuse the classes in [src/style.css](src/style.css). Check 390 and 1280 pixels wide. Text must stay readable and links must work with a keyboard.
 - Owner actions go in the `OWNER` table in [src/index.js](src/index.js), which checks sign-in and origin in one place. Content comes in through [src/api.js](src/api.js) only.

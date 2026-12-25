@@ -8,6 +8,7 @@ import { image, list, oldLink, show } from './blog.js';
 import { favicon, robots, sitemap } from './crawl.js';
 import { feed } from './feed.js';
 import { missing, page } from './html.js';
+import { macro } from './macro/index.js';
 import { about, projects } from './pages.js';
 import { search } from './search.js';
 import { isOn } from './settings.js';
@@ -47,6 +48,7 @@ async function route(request, env) {
   // What this visitor sees on every page: the Admin link for the owner, and the About link once Noah switches it on.
   const view = { owner, about: await isOn(env, 'about') };
   if (pathname === '/') return list(env, view);
+  if (/^\/macro(\/|$)/.test(pathname)) return owner ? macro(request, env, view) : missing(view);
   if (pathname === '/about') return view.about || owner ? page({ title: 'About', path: pathname, noindex: !view.about, ...view, body: about }) : missing(view);
   if (pathname === '/projects') return page({ title: 'Projects', path: pathname, ...view, body: projects });
   if (pathname === '/search') return search(request, env, view);

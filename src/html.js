@@ -9,6 +9,7 @@ const NAV = [['/', 'Blog'], ['/about', 'About'], ['/projects', 'Projects'], ['/s
 
 export function page({ title, path = '/', body, description = DESCRIPTION, type = 'website', status = 200, owner = false, about = false, script = '', noindex = false }) {
   const nav = NAV.filter(([href]) => about || href !== '/about').map(([href, name]) => `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${name}</a>`);
+  if (owner) nav.push(`<a href="/macro"${path.startsWith('/macro') ? ' aria-current="page"' : ''}>Macro</a>`);
   if (owner) nav.push(`<a href="/admin"${path === '/admin' ? ' aria-current="page"' : ''}>Admin</a>`);
   const indexable = status === 200 && path !== '/admin' && !noindex;
   const metadata = indexable
