@@ -139,15 +139,26 @@ def remind():
 
 def snapshot():
     """Progress for Mission Control."""
-    found = []
+    found, decisions = [], {}
     for parent, tasks in projects():
+        number = parent["number"]
+        pulls = github(f"pulls?state=open&head={REPO.split('/')[0]}:project/{number}")
+        watch = ("missing" if not pulls else "confirmed" if any(
+            "<!-- review-subscribed -->" in (pr.get("body") or "") for pr in pulls) else "unknown")
+        for t in tasks:
+            if t["state"] == "open" or t.get("state_reason") == "not_planned":
+                decisions[t["number"]] = "open"
+            elif t.get("closed_at") and t.get("state_reason") != "not_planned":
+                decisions[t["number"]] = [t["closed_at"], "<!-- lead-rewrite -->" in (t.get("body") or "")]
         left, review = [t for t in tasks if t["state"] == "open"], in_review(tasks)
         found.append(dict(
             number=parent["number"], title=parent["title"], total=len(tasks), done=len(tasks) - len(left),
+            watch=watch, runnable=any(level_of(t) and trusted(t) and "needs-noah" not in labels(t)
+                                      and unblocked(t) for t in left),
             cheap=sum(bool(level_of(t)) for t in left), hard=sum("worker:hard" in labels(t) for t in left),
             review=len(review), since=min((t["updated_at"] for t in review), default="")))
     needs = [dict(number=i["number"], title=i["title"]) for i in listing("issues?state=open&labels=needs-noah")]
-    return dict(projects=found, needs=needs)
+    return dict(projects=found, needs=needs, decisions=dict(sorted(decisions.items(), reverse=True)[:500]))
 
 
 def output(**values):
@@ -328,6 +339,7 @@ def attempt(task, access, result):
         raise Broken(f"Checks already fail on {task['branch'] if base != main else 'main'}")
     ask, session = prompt(task), None
     for number in range(1, TRIES + 1):
+        result["tries"] = number
         said, session, finished = agent(ask, access, result, session)
         result["summary"] = said[-1500:]
         protect(base)
@@ -344,7 +356,7 @@ def attempt(task, access, result):
             git("update-ref", "refs/heads/worker-result", "HEAD")
             git("bundle", "create", str((OUT / "work.bundle").resolve()), f"{base}..refs/heads/worker-result")
             return result.update(outcome="done", note="", base=base)
-        result.update(outcome="failed", note=text[-3000:])
+        result.update(outcome="failed", reason="checks" if changed else "no changes", note=text[-3000:])
         if not finished or result["cost"] >= access["max_cost"] or not session:
             return
         ask = f"The checks failed. Fix the cause and keep to the same rules.\n\n{text}"
@@ -366,6 +378,49 @@ def work():
         result["seconds"] = int(time.time()) - result["started"]
         (OUT / "result.json").write_text(json.dumps(result))
         print(f"Outcome: {result['outcome']}. {result['note'][:300]}")
+
+
+def refresh():
+    """One offline retry in a fresh read-only checkout. Never run checks in publish."""
+    file = OUT / "result.json"
+    if not file.exists():
+        return
+    result = json.loads(file.read_text())
+    if result["outcome"] != "done":
+        return
+    task = json.loads((OUT / "task.json").read_text())
+    ref = "refs/remotes/origin/" + task["branch"]
+    if not git("branch", "-r", "--list", "origin/" + task["branch"], cwd="."):
+        ref = "refs/remotes/origin/main"
+    base = git("rev-parse", ref, cwd=".")
+    if base == result["base"]:
+        return
+    bundle = str((OUT / "work.bundle").resolve())
+    git("fetch", "-q", "--no-tags", bundle, "refs/heads/worker-result", cwd=".")
+    commit = git("rev-parse", "FETCH_HEAD", cwd=".")
+    if (git("show", "-s", "--format=%P", commit, cwd=".") != result["base"]
+            or git("diff", "--no-renames", "--name-only", result["base"], commit, "--", *PROTECTED, cwd=".")):
+        return
+    git("worktree", "add", "-q", "--detach", str(TREE), base, cwd=".")
+    try:
+        git("-c", "user.name=Brain worker", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+            "cherry-pick", commit)
+    except subprocess.CalledProcessError:
+        result.update(outcome="failed", reason="branch conflict", note="Cannot apply to the current branch.")
+    else:
+        setup = Path(".github/worker/setup.sh").resolve()
+        if setup.exists() and not shell(f"bash {setup}", CHECK_MINUTES)[0]:
+            result.update(outcome="paused", broken=True, note="setup.sh failed during recheck")
+        else:
+            passed, note = checks(task)
+            if passed and git("show", "-s", "--format=%P", "HEAD") == base:
+                git("update-ref", "refs/heads/worker-result", "HEAD")
+                git("bundle", "create", bundle, f"{base}..refs/heads/worker-result")
+                result.update(base=base, refreshed=True)
+            else:
+                result.update(outcome="failed", reason="recheck", note=note[-3000:])
+    file.write_text(json.dumps(result))
+    output(refreshed="yes")
 
 
 def push(task, base):
@@ -431,7 +486,7 @@ def publish():
     if result["outcome"] == "done":
         result["commit"] = push(task, result["base"])
         if not result["commit"]:
-            result.update(outcome="failed", note="The publisher rejected a stale, conflicting or disallowed change.")
+            result.update(outcome="failed", reason="publisher", note="The publisher rejected a stale, conflicting or disallowed change.")
     cost = "unknown" if result["cost"] is None else f"${result['cost']:.3f}"
     facts = f"{result['model'] or level} · {cost} · [run]({RUN})"
     if result["outcome"] == "done":
@@ -450,6 +505,8 @@ def publish():
     brain("report", snapshot() | {"run": dict(
         id=f"{os.environ['GITHUB_RUN_ID']}.{os.getenv('GITHUB_RUN_ATTEMPT', '1')}", number=number, title=task["title"],
         level=level, url=RUN, **{k: result[k] for k in ("outcome", "model", "cost", "tokens", "seconds")},
+        tries=result.get("tries", 0), refreshed=result.get("refreshed", False),
+        reason=result.get("reason", "interrupted") if result["outcome"] == "failed" else "",
         # Check output can hold project data, so only a pause reason leaves GitHub.
         note=result["note"] if result["outcome"] == "paused" else "")})
     # A pause would stop the next task too. The schedule tries again later.
@@ -459,4 +516,4 @@ def publish():
 
 
 if __name__ == "__main__":
-    {"pick": pick, "work": work, "publish": publish, "remind": remind}[sys.argv[1]]()
+    {"refresh": refresh, "pick": pick, "work": work, "publish": publish, "remind": remind}[sys.argv[1]]()

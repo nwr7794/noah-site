@@ -17,6 +17,7 @@ jobs:
     # Read access only. The model runs here.
     permissions:
       contents: read
+      pull-requests: read
       issues: read
       id-token: write
     outputs:
@@ -59,8 +60,41 @@ jobs:
             out/work.bundle
           if-no-files-found: ignore
           retention-days: 7
-  publish:
+  refresh:
     needs: work
+    if: needs.work.outputs.issue
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    outputs:
+      updated: ${{ steps.retry.outputs.refreshed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Reapply stale work and rerun checks without keys
+        id: retry
+        run: python .github/worker/worker.py refresh
+      - uses: actions/upload-artifact@v4
+        if: steps.retry.outputs.refreshed
+        with:
+          name: refreshed
+          path: |
+            out/result.json
+            out/work.bundle
+          retention-days: 7
+  publish:
+    needs: [work, refresh]
     if: always() && needs.work.outputs.issue
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -81,8 +115,17 @@ jobs:
           python-version: '3.12'
       - uses: actions/download-artifact@v4
         with:
-          path: out
-          merge-multiple: true
+          path: artifacts
+      - name: Use the checked result and the original task
+        env:
+          UPDATED: ${{ needs.refresh.result == 'success' && needs.refresh.outputs.updated == 'yes' }}
+        run: |
+          mkdir -p out
+          cp artifacts/task/task.json out/
+          result=artifacts/result
+          if [ "$UPDATED" = true ]; then result=artifacts/refreshed; fi
+          if [ -f "$result/result.json" ]; then cp "$result/result.json" out/; fi
+          if [ -f "$result/work.bundle" ]; then cp "$result/work.bundle" out/; fi
       - name: Publish and report
         env:
           GH_TOKEN: ${{ github.token }}
