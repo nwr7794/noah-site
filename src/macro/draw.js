@@ -6,6 +6,17 @@ export const COLORS = ['#1a6fa8', '#c4622d']; // Tested for color blindness on t
 const SIZES = { small: { width: 360, height: 220, font: 12 }, wide: { width: 812, height: 380, font: 14 } };
 
 const comma = (value, digits) => value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+export function period(points) {
+  const date = points.at(-1)[0];
+  const gap = points.length > 1 ? (Date.parse(date) - Date.parse(points.at(-2)[0])) / 86400000 : 0;
+  if (gap >= 80) {
+    const at = new Date(date + 'T00:00:00Z');
+    return `Q${Math.floor(at.getUTCMonth() / 3) + 1} ${at.getUTCFullYear()}`;
+  }
+  if (gap >= 27) return day(date, { month: 'short', year: 'numeric' });
+  return day(date, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 export function format(value, unit) {
   const digits = unit === '%' || unit === 'points' ? 2 : unit === 'index' && Math.abs(value) < 1000 ? 1 : 0;
   const text = comma(Math.abs(value), digits);

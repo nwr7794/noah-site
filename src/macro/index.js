@@ -1,8 +1,8 @@
 // Noah's private macro dashboard. src/index.js calls this only for the owner. Anyone else gets the missing page.
 import { missing, page } from '../html.js';
-import { escape, longDay } from '../text.js';
+import { escape } from '../text.js';
 import { CHARTS, GROUPS, RANGES } from './catalog.js';
-import { draw, format, notice } from './draw.js';
+import { draw, format, notice, period } from './draw.js';
 import { read, Unavailable } from './fred.js';
 
 const CREDIT = '<p class="soft credit">This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis. ' +
@@ -24,7 +24,7 @@ async function details(env, chart, range, view) {
     `<img src="${path}.svg?range=${range}" width="360" height="220" alt=""></picture>`;
   const latest = await read(env, chart, range).then(
     (lines) => `<ul class="list">${lines.map(({ name, points }) => `<li><span>${escape(name)}: <strong>${format(points.at(-1)[1], chart.unit)}</strong></span>` +
-      `<time datetime="${points.at(-1)[0]}">${longDay(points.at(-1)[0])}</time></li>`).join('')}</ul>`,
+      `<time datetime="${points.at(-1)[0]}">${period(points)}</time></li>`).join('')}</ul>`,
     (error) => { if (error instanceof Unavailable) return `<p>${escape(error.message)}</p>`; throw error; });
   const ids = [...new Set(chart.lines.flatMap((line) => [line.series, line.over]).filter(Boolean))];
   const source = ids.map((id) => `<a href="https://fred.stlouisfed.org/series/${id}">${id}</a>`).join(', ');

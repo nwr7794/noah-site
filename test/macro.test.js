@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import { chromium } from 'playwright';
 import { CHARTS } from '../src/macro/catalog.js';
-import { format, ticks } from '../src/macro/draw.js';
+import { format, period, ticks } from '../src/macro/draw.js';
 import { fakeFred } from './fred.js';
 import { start } from './site.js';
 
@@ -75,6 +75,14 @@ test('scales and numbers are readable', () => {
   assert.deepEqual(ticks(0.2, 3.9), [0, 1, 2, 3, 4]);
   assert.deepEqual(ticks(-6.2, 0), [-8, -6, -4, -2, 0]);
   assert.deepEqual([format(-0.004, '%'), format(-1.5, 'points'), format(6012.4, 'index'), format(71.25, 'index'), format(147.4, 'K')], ['0.00%', '−1.50', '6,012', '71.3', '147K']);
+});
+
+test('latest values show the period they cover', () => {
+  assert.equal(period([['2026-04-01', 1], ['2026-07-01', 2]]), 'Q3 2026');
+  assert.equal(period([['2026-10-01', 1], ['2026-11-01', 2]]), 'Nov 2026');
+  assert.equal(period([['2026-01-31', 1], ['2026-02-28', 2]]), 'Feb 2026');
+  assert.equal(period([['2026-12-18', 1], ['2026-12-23', 2]]), 'Dec 23, 2026');
+  assert.equal(period([['2026-12-23', 2]]), 'Dec 23, 2026');
 });
 
 for (const [size, width, height] of [['phone', 390, 844], ['desktop', 1280, 800]]) {
