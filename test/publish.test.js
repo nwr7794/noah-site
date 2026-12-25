@@ -25,7 +25,10 @@ test('a new post is private, and its text cannot run code', async () => {
   assert.equal(reply.status, 201);
   assert.equal((await reply.json()).slug, 'noahs-first-post');
   assert.equal((await site.get('/noahs-first-post')).status, 404);
-  assert.doesNotMatch(await (await site.get('/noahs-first-post', site.owner)).text(), /<script/);
+  const ownerPage = await (await site.get('/noahs-first-post', site.owner)).text();
+  assert.match(ownerPage, /<script src="\/admin\/post\.js" defer><\/script>/);
+  assert.ok(ownerPage.includes('Hello &lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.doesNotMatch(ownerPage, /<script>alert/);
 });
 
 test('publishing the same page again changes nothing unless asked, and keeps its visibility', async () => {
@@ -67,7 +70,7 @@ test('an image follows the visibility of its post', async () => {
   assert.equal((await put('c.svg', id)).status, 400);
   assert.equal((await put('d.png', 999)).status, 404);
   assert.deepEqual([...new Uint8Array(await (await site.get('/images/c.png')).arrayBuffer())], [1, 2, 3]);
-  await site.post('/admin/visibility', { id, public: false }, site.owner);
+  await site.post('/admin/visibility', { ids: [id], public: false }, site.owner);
   assert.equal((await site.get('/images/c.png')).status, 404);
 });
 

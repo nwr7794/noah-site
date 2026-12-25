@@ -1,3 +1,4 @@
+import { isOn } from './settings.js';
 import { escape } from './text.js';
 
 export function robots(request) {
@@ -15,7 +16,7 @@ export async function sitemap(env, request) {
   const { results } = await env.DB.prepare(
     'SELECT slug, substr(updated, 1, 10) AS lastmod FROM posts WHERE public = 1 ORDER BY date DESC, id DESC',
   ).all();
-  const fixed = ['/', '/about', '/projects'];
+  const fixed = ['/', ...((await isOn(env, 'about')) ? ['/about'] : []), '/projects'];
   const urls = [
     ...fixed.map((path) => `<url><loc>${escape(origin + path)}</loc></url>`),
     ...results.map((post) => `<url><loc>${escape(`${origin}/${post.slug}`)}</loc><lastmod>${escape(post.lastmod)}</lastmod></url>`),

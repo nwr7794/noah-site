@@ -2,6 +2,15 @@
 
 Newest first. Add a dated line when Noah decides something or a choice would surprise the next person.
 
+## From Noah, 2026-12-25, after the first look
+
+- A wider layout. It went from 640 to 860 pixels.
+- About is hidden for now, with a switch on the admin page.
+- On a post, the owner can switch it between public and private.
+- Each post ends with links to the previous and the next post, with their titles.
+- The admin list works like a Gmail inbox: filter, tick many, act on them at once.
+- Search across the site.
+
 ## From Noah, 2026-12-25
 
 - Name: **Robbie.life** for now. Pages: Blog, About, Projects.

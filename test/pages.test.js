@@ -6,10 +6,11 @@ import { chromium } from 'playwright';
 import { escape, summary } from '../src/text.js';
 import { start } from './site.js';
 
-const PAGES = { home: '/', post: '/older', about: '/about', projects: '/projects', missing: '/nothing-here', admin: '/admin' };
+const PAGES = { home: '/', post: '/older', about: '/about', projects: '/projects', search: '/search?q=old', missing: '/nothing-here', admin: '/admin' };
 let site, browser;
 before(async () => {
   site = await start();
+  await site.db.prepare("UPDATE settings SET value = 'on' WHERE name = 'about'").run();
   browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
   mkdirSync('out', { recursive: true });
 });
@@ -144,56 +145,119 @@ test('the owner can flip a switch', async () => {
   await context.close();
 });
 
-test('the owner can make a year private with two taps, without touching other years', async () => {
+test('the owner can change visibility while reading a post', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const [name, value] = site.cookie.split('=');
   await context.addCookies([{ name, value, url: site.origin.replace('http:', 'https:'), secure: true }]);
+  await site.db.prepare('UPDATE posts SET public = 0 WHERE id = 2').run();
   const page = await context.newPage();
-  let saves = 0;
-  page.on('request', (request) => { if (request.method() === 'POST' && request.url().startsWith(site.origin + '/admin/visibility')) saves++; });
-  await page.goto(site.origin + '/admin');
-  const shown = page.locator('.admin li:not([hidden])');
-  const makePublic = page.locator('[data-make=public]');
-  const makePrivate = page.locator('[data-make=private]');
-  assert.equal(await shown.count(), 3); // No date picked: every post is listed.
-  assert.equal(await makePublic.textContent(), 'Make public');
-  assert.equal(await makePrivate.textContent(), 'Make private');
-  assert.ok(await makePublic.isDisabled() && await makePrivate.isDisabled());
-  await page.getByLabel('From').fill('2025-01-01');
-  await page.getByLabel('To').fill('2025-12-31');
-  assert.equal(await shown.count(), 1); // Only the range, hidden in the browser.
-  assert.equal(await shown.getByRole('link').textContent(), 'Secret thoughts');
-  assert.equal(saves, 0);
-  assert.equal(await makePublic.textContent(), 'Make 0 public');
-  assert.ok(await makePublic.isDisabled());
-  assert.equal(await makePrivate.textContent(), 'Make 1 private');
-  await makePrivate.click(); // One tap only asks again.
-  assert.equal(await makePrivate.textContent(), 'Tap again to confirm');
-  assert.equal((await site.get('/secret')).status, 200);
-  await page.waitForTimeout(4100); // The ask gives up after four seconds.
-  assert.equal(await makePrivate.textContent(), 'Make 1 private');
-  await makePrivate.click();
-  await makePrivate.click();
-  await page.getByText('2 of 3 are public').waitFor();
-  await page.getByText('1 post is now private').waitFor();
-  assert.equal(saves, 1);
-  assert.equal((await site.get('/secret')).status, 404);
-  assert.equal((await site.get('/newest')).status, 200); // 2026 is outside the range.
-  assert.equal(await makePrivate.textContent(), 'Make 0 private');
-  assert.ok(await makePrivate.isDisabled());
-  assert.equal(await makePublic.textContent(), 'Make 1 public');
-  await context.route('**/admin/visibility/range', (route) => route.abort()); // A failed save moves nothing.
-  await makePublic.click();
-  await makePublic.click();
+  await page.goto(site.origin + '/secret');
+  await page.screenshot({ path: 'out/phone-owner-post.png' });
+  const visibility = page.locator('[data-post="2"]');
+  assert.equal(await visibility.isChecked(), false);
+  assert.equal(await page.locator('script[src="/admin/post.js"]').count(), 1);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
+  await visibility.check();
+  await page.waitForFunction(() => {
+    const input = document.querySelector('[data-post="2"]');
+    return input.checked && !input.disabled;
+  });
+  const reader = await site.get('/secret');
+  assert.equal(reader.status, 200);
+  const readerHtml = await reader.text();
+  assert.doesNotMatch(readerHtml, /<script|<input|data-post/);
+
+  await context.route('**/admin/visibility', (route) => route.abort());
+  await visibility.uncheck();
   await page.getByText('That did not save. Try again.').waitFor();
-  assert.equal((await site.get('/secret')).status, 404);
-  assert.equal(await makePublic.textContent(), 'Make 1 public');
-  assert.ok(await makePublic.isEnabled());
-  await context.unroute('**/admin/visibility/range');
-  await page.getByLabel('From').fill('');
-  await page.getByLabel('To').fill('');
-  assert.equal(await shown.count(), 3); // Clearing the dates shows every post again.
-  assert.equal(await makePublic.textContent(), 'Make public');
-  assert.ok(await makePublic.isDisabled() && await makePrivate.isDisabled());
+  assert.equal(await visibility.isChecked(), true);
+  assert.equal((await site.get('/secret')).status, 200);
   await context.close();
+});
+
+test('posts link to adjacent posts in date and id order without exposing private posts', async () => {
+  const posts = [
+    [1, 'sample-old', 'Sample old', '2024-01-01', '<p>Sample.</p>', 1],
+    [2, 'sample-hidden', 'Sample hidden', '2024-02-01', '<p>Sample.</p>', 0],
+    [3, 'sample-current', 'Q & A', '2024-03-01', '<p>Sample.</p>', 1],
+    [4, 'sample-new', 'Sample new', '2024-03-01', '<p>Sample.</p>', 1],
+  ];
+  const sample = await start({ posts });
+  try {
+    const links = async (path, headers) => {
+      const html = await (await sample.get(path, headers)).text();
+      const nav = html.split('</article>')[1];
+      return [...nav.matchAll(/<a\b[^>]*>/g)].map(([tag]) => [
+        /rel="(\w+)"/.exec(tag)?.[1], /href="([^"]+)"/.exec(tag)?.[1],
+      ]);
+    };
+    assert.deepEqual(await links('/sample-old'), [['next', '/sample-current']]);
+    assert.deepEqual(await links('/sample-current'), [['prev', '/sample-old'], ['next', '/sample-new']]);
+    assert.deepEqual(await links('/sample-new'), [['prev', '/sample-current']]);
+    assert.deepEqual(await links('/sample-current', sample.owner), [['prev', '/sample-hidden'], ['next', '/sample-new']]);
+    const current = await (await sample.get('/sample-current')).text();
+    assert.ok(current.includes('<span aria-hidden="true">←</span> Sample old'));
+    assert.ok(!current.includes('Sample hidden'));
+    const newest = await (await sample.get('/sample-new')).text();
+    assert.ok(newest.includes('<span aria-hidden="true">←</span> Q &amp; A'));
+
+    const solo = await start({ posts: [[1, 'sample-solo', 'Sample solo', '2024-01-01', '<p>Sample.</p>', 1]] });
+    try {
+      assert.doesNotMatch(await (await solo.get('/sample-solo')).text(), /<nav class="more"/);
+    } finally {
+      await solo.stop();
+    }
+  } finally {
+    await sample.stop();
+  }
+});
+
+test('the admin list filters, switches many posts at once and takes it back', async () => {
+  const posts = Array.from({ length: 30 }, (_, n) => [n + 1, `p${n}`, `${n % 2 ? 'Run' : 'Walk'} ${n}`, `${2023 + (n % 3)}-03-${10 + (n % 9)}`, '<p>x</p>', n % 5 ? 0 : 1]);
+  const many = await start({ posts });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const [name, value] = many.cookie.split('=');
+    await context.addCookies([{ name, value, url: many.origin.replace('http:', 'https:'), secure: true }]);
+    const page = await context.newPage();
+    const open = async () => (await many.db.prepare('SELECT id FROM posts WHERE public = 1 ORDER BY id').all()).results.map((post) => post.id);
+    const lines = page.getByRole('checkbox', { name: /^Select: / });
+    const before = await open();
+    await page.goto(many.origin + '/admin');
+    await page.getByLabel('Year').selectOption('2024');
+    await page.getByRole('button', { name: /^Private/ }).click();
+    const wanted = posts.filter((post) => post[3].startsWith('2024') && !post[5]).map((post) => post[0]);
+    assert.equal(await lines.count(), wanted.length);
+    await page.reload(); // The filters are in the address.
+    assert.equal(await lines.count(), wanted.length);
+
+    await page.getByLabel('Select all').click();
+    await page.screenshot({ path: 'out/phone-admin-ticked.png' });
+    await page.getByRole('button', { name: 'Make public' }).click();
+    await page.getByText(`${wanted.length} posts are now public`).waitFor();
+    assert.deepEqual(await open(), [...before, ...wanted].sort((a, b) => a - b)); // Nothing outside the filters.
+    assert.equal(await lines.count(), wanted.length); // The lines stay in view.
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await page.getByText(`${wanted.length} posts are now private`).waitFor();
+    assert.deepEqual(await open(), before);
+
+    // Ticks from one filter never reach another, and a failed save changes nothing.
+    await page.goto(many.origin + '/admin?q=RUN');
+    assert.equal(await lines.count(), 15);
+    await lines.nth(1).click();
+    await lines.nth(4).click({ modifiers: ['Shift'] });
+    await page.getByText('4 selected').waitFor();
+    await context.route('**/admin/visibility', (route) => route.abort());
+    await page.getByRole('button', { name: 'Make public' }).click();
+    await page.getByText('That did not save. Try again.').waitFor();
+    assert.deepEqual(await open(), before);
+    await page.getByText('4 selected').waitFor();
+    await page.getByLabel('Find by title').fill('walk');
+    await page.getByText('15 posts').waitFor();
+    await page.getByLabel('Find by title').fill('nothing like this');
+    await page.getByText('No posts match.').waitFor();
+  } finally {
+    await context.close();
+    await many.stop();
+  }
 });

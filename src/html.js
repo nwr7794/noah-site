@@ -5,10 +5,10 @@ import { escape } from './text.js';
 const SITE = 'Robbie.life';
 const SITE_URL = 'https://robbie.life';
 const DESCRIPTION = "Noah's blog, projects and notes.";
-const NAV = [['/', 'Blog'], ['/about', 'About'], ['/projects', 'Projects']];
+const NAV = [['/', 'Blog'], ['/about', 'About'], ['/projects', 'Projects'], ['/search', 'Search']];
 
-export function page({ title, path = '/', body, description = DESCRIPTION, type = 'website', status = 200, owner = false, script = '', noindex = false }) {
-  const nav = NAV.map(([href, name]) => `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${name}</a>`);
+export function page({ title, path = '/', body, description = DESCRIPTION, type = 'website', status = 200, owner = false, about = false, script = '', noindex = false }) {
+  const nav = NAV.filter(([href]) => about || href !== '/about').map(([href, name]) => `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${name}</a>`);
   if (owner) nav.push(`<a href="/admin"${path === '/admin' ? ' aria-current="page"' : ''}>Admin</a>`);
   const indexable = status === 200 && path !== '/admin' && !noindex;
   const metadata = indexable
@@ -42,5 +42,5 @@ ${script && `<script src="${script}" defer></script>`}
   });
 }
 
-export const missing = (owner) =>
-  page({ title: 'Not found', status: 404, owner, body: '<h1>Not found</h1><p>There is no page here. <a href="/">See all posts</a>.</p>' });
+export const missing = (view) =>
+  page({ title: 'Not found', status: 404, ...view, body: '<h1>Not found</h1><p>There is no page here. <a href="/">See all posts</a>.</p>' });
