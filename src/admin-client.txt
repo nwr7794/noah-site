@@ -62,14 +62,14 @@ for (const input of [from, to]) input.addEventListener('input', refresh);
 refresh();
 
 document.addEventListener('change', async ({ target }) => {
-  const { post, email } = target.dataset;
-  if (post === undefined && email === undefined) return;
+  const { post, setting } = target.dataset;
+  if (!post && !setting) return;
   target.disabled = true;
   try {
     if (post) {
-      const { shown, total } = await send('/admin/visibility', { id: Number(post), public: target.checked });
+      const { shown, total } = await send('/admin/visibility', { ids: [Number(post)], public: target.checked });
       count.textContent = `${shown} of ${total} are public`;
-    } else await send('/admin/emails', { on: target.checked });
+    } else await send('/admin/settings', { name: setting, on: target.checked });
     status.textContent = '';
   } catch {
     target.checked = !target.checked;

@@ -67,7 +67,7 @@ test('an image follows the visibility of its post', async () => {
   assert.equal((await put('c.svg', id)).status, 400);
   assert.equal((await put('d.png', 999)).status, 404);
   assert.deepEqual([...new Uint8Array(await (await site.get('/images/c.png')).arrayBuffer())], [1, 2, 3]);
-  await site.post('/admin/visibility', { id, public: false }, site.owner);
+  await site.post('/admin/visibility', { ids: [id], public: false }, site.owner);
   assert.equal((await site.get('/images/c.png')).status, 404);
 });
 

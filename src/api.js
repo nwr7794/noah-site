@@ -4,7 +4,7 @@ import { valid } from './auth.js';
 import { render } from './markdown.js';
 import { slugify } from './text.js';
 
-const RESERVED = ['about', 'projects', 'admin', 'images', 'api', 'feed'];
+const RESERVED = ['about', 'projects', 'admin', 'images', 'api', 'feed', 'search'];
 const IMAGES = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
 const MAX_IMAGE = 1_900_000; // A database row holds 2 MB.
 const reply = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });

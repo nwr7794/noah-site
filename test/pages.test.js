@@ -10,6 +10,7 @@ const PAGES = { home: '/', post: '/older', about: '/about', projects: '/projects
 let site, browser;
 before(async () => {
   site = await start();
+  await site.db.prepare("UPDATE settings SET value = 'on' WHERE name = 'about'").run();
   browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
   mkdirSync('out', { recursive: true });
 });

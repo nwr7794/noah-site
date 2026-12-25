@@ -1,6 +1,6 @@
 // Every request enters here. Owner routes are checked in one place, before any handler runs.
 import adminClient from './admin-client.txt';
-import { admin, setEmailSubscribers, setRange, setVisibility } from './admin.js';
+import { admin, setRange, setting, setVisibility } from './admin.js';
 import { api } from './api.js';
 import { enter, isOwner, leave, sameSite } from './auth.js';
 import { image, list, oldLink, show } from './blog.js';
@@ -8,27 +8,28 @@ import { favicon, robots, sitemap } from './crawl.js';
 import { feed } from './feed.js';
 import { missing, page } from './html.js';
 import { about, projects } from './pages.js';
+import { isOn } from './settings.js';
 
 const OWNER = {
   'GET /admin': (request, env) => admin(env),
   'GET /admin.js': () => new Response(adminClient, { headers: { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-cache' } }),
   'POST /admin/visibility': setVisibility,
   'POST /admin/visibility/range': setRange,
-  'POST /admin/emails': setEmailSubscribers,
+  'POST /admin/settings': setting,
   'POST /admin/leave': leave,
 };
 
 async function route(request, env) {
   const { pathname } = new URL(request.url);
   const method = request.method === 'HEAD' ? 'GET' : request.method;
-  if (method === 'GET' && pathname === '/admin/enter') return (await enter(request, env)) || missing(false);
+  if (method === 'GET' && pathname === '/admin/enter') return (await enter(request, env)) || missing();
 
   if (pathname.startsWith('/api/')) return api(request, env, pathname);
 
   const owner = await isOwner(request, env);
   const action = OWNER[`${method} ${pathname}`];
   if (action) {
-    if (!owner) return method === 'GET' && pathname === '/admin' ? signIn(env) : missing(false);
+    if (!owner) return method === 'GET' && pathname === '/admin' ? signIn(env) : missing();
     if (method !== 'GET' && !sameSite(request)) return new Response('Forbidden', { status: 403 });
     return action(request, env);
   }
@@ -41,14 +42,16 @@ async function route(request, env) {
   if (pathname === '/feed' || pathname === '/feed/') {
     return new Response(null, { status: 301, headers: { Location: '/feed.xml' } });
   }
-  if (pathname === '/') return list(env, owner);
-  if (pathname === '/about') return page({ title: 'About', path: pathname, owner, body: about });
-  if (pathname === '/projects') return page({ title: 'Projects', path: pathname, owner, body: projects });
+  // What this visitor sees on every page: the Admin link for the owner, and the About link once Noah switches it on.
+  const view = { owner, about: await isOn(env, 'about') };
+  if (pathname === '/') return list(env, view);
+  if (pathname === '/about') return view.about || owner ? page({ title: 'About', path: pathname, noindex: !view.about, ...view, body: about }) : missing(view);
+  if (pathname === '/projects') return page({ title: 'Projects', path: pathname, ...view, body: projects });
   let match;
-  if ((match = /^\/images\/([\w.-]+)$/.exec(pathname))) return image(env, match[1], owner);
-  if ((match = /^\/\d{4}\/\d{2}\/\d{2}\/([\w-]+)\/?$/.exec(pathname))) return oldLink(env, match[1], owner);
-  if ((match = /^\/([\w-]+)$/.exec(pathname))) return show(env, match[1], owner);
-  return missing(owner);
+  if ((match = /^\/images\/([\w.-]+)$/.exec(pathname))) return image(env, match[1], view);
+  if ((match = /^\/\d{4}\/\d{2}\/\d{2}\/([\w-]+)\/?$/.exec(pathname))) return oldLink(env, match[1], view);
+  if ((match = /^\/([\w-]+)$/.exec(pathname))) return show(env, match[1], view);
+  return missing(view);
 }
 
 const signIn = (env) =>
