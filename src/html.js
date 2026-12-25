@@ -3,16 +3,25 @@ import css from './style.css';
 import { escape } from './text.js';
 
 const SITE = 'Robbie.life';
+const SITE_URL = 'https://robbie.life';
+const DESCRIPTION = "Noah's blog, projects and notes.";
 const NAV = [['/', 'Blog'], ['/about', 'About'], ['/projects', 'Projects']];
 
-export function page({ title, path, body, status = 200, owner = false, script = '' }) {
+export function page({ title, path = '/', body, description = DESCRIPTION, type = 'website', status = 200, owner = false, script = '', noindex = false }) {
   const nav = NAV.map(([href, name]) => `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${name}</a>`);
   if (owner) nav.push(`<a href="/admin"${path === '/admin' ? ' aria-current="page"' : ''}>Admin</a>`);
+  const indexable = status === 200 && path !== '/admin' && !noindex;
+  const metadata = indexable
+    ? `<link rel="canonical" href="${escape(SITE_URL + path)}">\n<meta property="og:title" content="${escape(title || SITE)}">\n<meta property="og:site_name" content="${SITE}">\n<meta name="description" content="${escape(description)}">\n<meta property="og:type" content="${escape(type)}">`
+    : '<meta name="robots" content="noindex">';
   const html = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title ? `${escape(title)} · ${SITE}` : SITE}</title>
+${metadata}
+<link rel="icon" href="/favicon.svg">
+<link rel="alternate" type="application/rss+xml" title="Robbie.life" href="/feed.xml">
 <style>${css}</style>
 <header><a href="/">${SITE}</a><nav>${nav.join('')}</nav></header>
 <main>

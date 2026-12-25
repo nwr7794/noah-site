@@ -29,8 +29,16 @@ figure{margin:28px 0}
 figcaption{color:var(--soft);font-size:15px}
 blockquote{margin:24px 0;padding-left:18px;border-left:2px solid var(--line);color:var(--soft)}
 pre{overflow-x:auto}
-.admin{margin-bottom:32px}
-.admin li{align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+table{display:block;overflow-x:auto;border-collapse:collapse}
+th,td{padding:8px 16px 8px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.admin,.setting{margin-bottom:32px}
+.admin li,.setting li{align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.admin li[hidden]{display:none}
+.range{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 24px}
+.range label{font-size:15px;color:var(--soft)}
+.range input{display:block;box-sizing:border-box;width:100%;min-width:0;min-height:44px;margin-top:4px;padding:0 10px;font:inherit;color:var(--ink);background:none;border:1px solid var(--line);border-radius:8px}
+.range button{min-height:44px}
+button:disabled{color:var(--soft);opacity:.6;cursor:default}
 input[role=switch]{appearance:none;flex:none;width:44px;height:26px;margin:0;border-radius:13px;background:#cfc7ba;position:relative;cursor:pointer}
 input[role=switch]::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff}
 input[role=switch]:checked{background:var(--on)}
