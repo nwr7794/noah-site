@@ -4,6 +4,7 @@ import { admin, setVisibility } from './admin.js';
 import { api } from './api.js';
 import { enter, isOwner, leave, sameSite } from './auth.js';
 import { image, list, oldLink, show } from './blog.js';
+import { favicon, robots, sitemap } from './crawl.js';
 import { feed } from './feed.js';
 import { missing, page } from './html.js';
 import { about, projects } from './pages.js';
@@ -31,6 +32,9 @@ async function route(request, env) {
   }
   if (method !== 'GET') return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
 
+  if (pathname === '/robots.txt') return robots(request);
+  if (pathname === '/sitemap.xml') return sitemap(env, request);
+  if (pathname === '/favicon.svg') return favicon();
   if (pathname === '/feed.xml') return feed(env, request);
   if (pathname === '/feed' || pathname === '/feed/') {
     return new Response(null, { status: 301, headers: { Location: '/feed.xml' } });

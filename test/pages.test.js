@@ -52,6 +52,28 @@ test('the RSS feed contains public posts and every page advertises it', async ()
   assert.match(await (await site.get('/')).text(), /rel="alternate" type="application\/rss\+xml"/);
 });
 
+test('crawler files use the request origin and expose only public posts', async () => {
+  const robots = await site.get('/robots.txt');
+  assert.equal(robots.headers.get('Content-Type'), 'text/plain; charset=utf-8');
+  assert.equal(robots.headers.get('Cache-Control'), 'no-cache');
+  assert.equal(await robots.text(), `User-agent: *\nDisallow: /admin\nSitemap: ${site.origin}/sitemap.xml\n`);
+
+  const map = await site.get('/sitemap.xml', site.owner);
+  const xml = await map.text();
+  assert.equal(map.headers.get('Content-Type'), 'application/xml; charset=utf-8');
+  assert.equal(map.headers.get('Cache-Control'), 'no-cache');
+  for (const path of ['/', '/about', '/projects', '/newest', '/older']) {
+    assert.ok(xml.includes(`<loc>${site.origin}${path}</loc>`), path);
+  }
+  assert.ok(!xml.includes(`${site.origin}/secret`));
+  assert.match(xml, /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+
+  const icon = await site.get('/favicon.svg');
+  assert.match(icon.headers.get('Content-Type'), /image\/svg\+xml/);
+  assert.equal(icon.headers.get('Cache-Control'), 'public, max-age=86400');
+  assert.ok((await (await site.get('/')).text()).includes('<link rel="icon" href="/favicon.svg">'));
+});
+
 for (const [size, width, height] of [['phone', 390, 844], ['desktop', 1280, 800]]) {
   test(`every page fits and loads light on a ${size}`, async () => {
     const context = await browser.newContext({ viewport: { width, height } });
