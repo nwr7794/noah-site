@@ -64,11 +64,26 @@ test('when FRED fails the page says so, and the key stays secret', async () => {
     fred.answer = () => answer;
     const [svg, html] = [await site.get('/macro/cpi.svg', site.owner), await site.get('/macro/cpi', site.owner)];
     assert.deepEqual([svg.status, html.status], [502, 200]);
-    for (const text of [await svg.text(), await html.text()]) {
+    const [svgText, htmlText] = [await svg.text(), await html.text()];
+    for (const text of [svgText, htmlText]) {
       assert.match(text, /FRED (answered|has no)/);
       assert.doesNotMatch(text, /made-up-key/);
     }
+    assert.doesNotMatch(htmlText, /<h2>Recent values<\/h2>|<table/);
   }
+});
+
+test('recent values are newest first and show gaps', async () => {
+  const core = recent([1, 2, 3]);
+  const all = core.slice(0, 2).map((row, at) => ({ ...row, value: String((at + 1) * 10) }));
+  fred.answer = ({ series_id: id }) => [200, { observations: id === 'CPILFENS' ? core : all }];
+  const html = await (await site.get('/macro/cpi', site.owner)).text();
+  const table = /<table[\s\S]*?<\/table>/.exec(html)?.[0];
+  const rows = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((row) => [...row[1].matchAll(/<(?:th|td)[^>]*>([\s\S]*?)<\/(?:th|td)>/g)].map((cell) => cell[1]));
+  assert.deepEqual(rows[0], ['Date', 'Core', 'All items']);
+  assert.deepEqual(rows[1].slice(1), ['3.00%', '–']);
+  assert.deepEqual(rows[2].slice(1), ['2.00%', '20.00%']);
+  assert.deepEqual(rows.map((row) => row[0]), ['Date', ...core.slice().reverse().map(({ date }) => period(core.map(({ date, value }) => [date, Number(value)]), date))]);
 });
 
 test('scales and numbers are readable', () => {

@@ -18,18 +18,25 @@ function dashboard(range, view) {
   return page({ title: 'Macro', path: '/macro', noindex: true, ...view, body: `<h1>Macro</h1>${tabs('/macro', range)}${groups.join('\n')}${CREDIT}` });
 }
 
+function recentValues(lines, unit) {
+  const dates = [...new Set(lines.flatMap(({ points }) => points.map(([date]) => date)))].sort().reverse().slice(0, 12);
+  const values = lines.map(({ points }) => new Map(points));
+  return `<h2>Recent values</h2><table class="values-table"><tr><th>Date</th>${lines.map(({ name }) => `<th>${escape(name)}</th>`).join('')}</tr>` +
+    dates.map((date) => `<tr><td>${period(lines[0].points, date)}</td>${values.map((line) => `<td>${line.has(date) ? format(line.get(date), unit) : '–'}</td>`).join('')}</tr>`).join('') + '</table>';
+}
+
 async function details(env, chart, range, view) {
   const path = '/macro/' + chart.id;
   const picture = `<picture><source media="(min-width:700px)" srcset="${path}.svg?range=${range}&amp;size=wide" width="812" height="380">` +
     `<img src="${path}.svg?range=${range}" width="360" height="220" alt=""></picture>`;
-  const latest = await read(env, chart, range).then(
+  const values = await read(env, chart, range).then(
     (lines) => `<ul class="list">${lines.map(({ name, points }) => `<li><span>${escape(name)}: <strong>${format(points.at(-1)[1], chart.unit)}</strong></span>` +
-      `<time datetime="${points.at(-1)[0]}">${period(points)}</time></li>`).join('')}</ul>`,
+      `<time datetime="${points.at(-1)[0]}">${period(points)}</time></li>`).join('')}</ul>${recentValues(lines, chart.unit)}`,
     (error) => { if (error instanceof Unavailable) return `<p>${escape(error.message)}</p>`; throw error; });
   const ids = [...new Set(chart.lines.flatMap((line) => [line.series, line.over]).filter(Boolean))];
   const source = ids.map((id) => `<a href="https://fred.stlouisfed.org/series/${id}">${id}</a>`).join(', ');
   return page({ title: chart.title, path, noindex: true, ...view, body: `<p class="back"><a href="/macro?range=${range}">← Macro</a></p><h1>${escape(chart.title)}</h1>` +
-    `<p class="soft">${escape(chart.about)}</p>${tabs(path, range)}<div class="chart">${picture}</div>${latest}<p class="soft">Source: FRED, ${source}</p>${CREDIT}` });
+    `<p class="soft">${escape(chart.about)}</p>${tabs(path, range)}<div class="chart">${picture}</div>${values}<p class="soft">Source: FRED, ${source}</p>${CREDIT}` });
 }
 
 async function picture(env, chart, range, size) {
