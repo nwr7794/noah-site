@@ -18,6 +18,7 @@ Newest first. Add a dated line when Noah decides something or a choice would sur
 
 ## Technical choices
 
+- **Publishing from Notion has a preview.** A page in Daily Thoughts can hold a post and private notes, and its title is often a note to self. So the script first saves the page as a private post. Noah reads it on the site, gives a title and confirms. Only then does it turn public.
 - **A Worker and a database, not a static site.** A switch from public to private works at once, and private text never reaches a public file or Git history.
 - **No framework.** The site has a few page types. Template strings keep a page under one network round trip.
 - **`/slug` addresses.** Old dated links redirect, so nothing breaks at the switch.
