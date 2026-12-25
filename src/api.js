@@ -1,0 +1,63 @@
+// The one way in for content. The WordPress import and Brain's publish function both use it.
+// Each call carries a short-lived `publish` token signed with SITE_KEY.
+import { valid } from './auth.js';
+import { render } from './markdown.js';
+import { slugify } from './text.js';
+
+const RESERVED = ['about', 'projects', 'admin', 'images', 'api', 'feed'];
+const IMAGES = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+const MAX_IMAGE = 1_900_000; // A database row holds 2 MB.
+const reply = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+const bad = (error, status = 400) => reply({ error }, status);
+
+export async function api(request, env, pathname) {
+  const token = (request.headers.get('Authorization') || '').replace(/^Bearer /, '');
+  if (!(await valid(env, 'publish', token))) return bad('Not allowed', 403);
+  if (request.method === 'POST' && pathname === '/api/posts') return savePost(request, env);
+  const name = /^\/api\/images\/([\w-]+\.(\w+))$/.exec(pathname);
+  if (request.method === 'PUT' && name) return saveImage(request, env, name[1], IMAGES[name[2]]);
+  return bad('Not found', 404);
+}
+
+async function freeSlug(env, wanted) {
+  for (let n = 1; ; n++) {
+    const slug = n === 1 ? wanted : `${wanted}-${n}`;
+    if (RESERVED.includes(slug)) continue;
+    if (!(await env.DB.prepare('SELECT 1 FROM posts WHERE slug = ?').bind(slug).first())) return slug;
+  }
+}
+
+// {source, title, date, html or markdown, slug?, tags?, public?, update?}
+// A post is private unless `public` is true. An existing post changes only with `update`, and keeps its address and visibility.
+async function savePost(request, env) {
+  const post = await request.json().catch(() => ({}));
+  if (!/^(wordpress|notion):[\w-]+$/.test(post.source || '')) return bad('source must be wordpress:<id> or notion:<id>');
+  if (typeof post.title !== 'string' || !post.title.trim()) return bad('title is missing');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(post.date || '') || Number.isNaN(Date.parse(post.date))) return bad('date must be YYYY-MM-DD');
+  const html = typeof post.html === 'string' ? post.html : typeof post.markdown === 'string' ? render(post.markdown) : '';
+  if (!html.trim()) return bad('The post is empty');
+  const title = post.title.trim();
+  const tags = JSON.stringify(post.tags || []);
+
+  const old = await env.DB.prepare('SELECT id, slug, public FROM posts WHERE source = ?').bind(post.source).first();
+  if (old && !post.update) return reply({ error: 'Already on the site', ...old }, 409);
+  if (old) {
+    await env.DB.prepare('UPDATE posts SET title = ?, date = ?, html = ?, tags = ?, updated = CURRENT_TIMESTAMP WHERE id = ?')
+      .bind(title, post.date, html, tags, old.id).run();
+    return reply(old);
+  }
+  const slug = await freeSlug(env, slugify(post.slug || title));
+  const added = await env.DB.prepare('INSERT INTO posts (slug, title, date, html, public, tags, source) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, slug, public')
+    .bind(slug, title, post.date, html, post.public === true ? 1 : 0, tags, post.source).first();
+  return reply(added, 201);
+}
+
+async function saveImage(request, env, name, type) {
+  const post = Number(new URL(request.url).searchParams.get('post'));
+  const body = await request.arrayBuffer();
+  if (!type) return bad('Use png, jpg, webp or gif');
+  if (!body.byteLength || body.byteLength > MAX_IMAGE) return bad('The image must be under 1.9 MB', 413);
+  if (!(await env.DB.prepare('SELECT 1 FROM posts WHERE id = ?').bind(post).first())) return bad('No such post', 404);
+  await env.DB.prepare('INSERT INTO images (name, post, type, body) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO NOTHING').bind(name, post, type, body).run();
+  return reply({ url: '/images/' + name });
+}

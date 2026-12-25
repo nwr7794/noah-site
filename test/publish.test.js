@@ -1,0 +1,67 @@
+// Content arrives through one signed door, starts private, and is never replaced by accident.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { clean } from '../scripts/wordpress.js';
+import { sign } from '../src/auth.js';
+import { env, start } from './site.js';
+
+let site;
+let headers;
+const draft = { source: 'notion:abc', title: "Noah's First Post!", date: '2026-12-25', markdown: 'Hello <script>alert(1)</script>' };
+before(async () => {
+  site = await start();
+  headers = { Authorization: 'Bearer ' + (await sign(env, 'publish', 60)) };
+});
+after(() => site.stop());
+
+test('only a publish token gets in', async () => {
+  for (const wrong of [{}, site.owner, { Authorization: 'Bearer ' + (await sign(env, 'session', 60)) }]) {
+    assert.equal((await site.post('/api/posts', draft, wrong)).status, 403);
+  }
+});
+
+test('a new post is private, and its text cannot run code', async () => {
+  const reply = await site.post('/api/posts', draft, headers);
+  assert.equal(reply.status, 201);
+  assert.equal((await reply.json()).slug, 'noahs-first-post');
+  assert.equal((await site.get('/noahs-first-post')).status, 404);
+  assert.doesNotMatch(await (await site.get('/noahs-first-post', site.owner)).text(), /<script/);
+});
+
+test('publishing the same page again changes nothing unless asked, and keeps its visibility', async () => {
+  assert.equal((await site.post('/api/posts', { ...draft, title: 'Changed', public: true }, headers)).status, 409);
+  const update = await site.post('/api/posts', { ...draft, title: 'Changed', public: true, update: true }, headers);
+  const { slug, public: shown } = await update.json();
+  assert.deepEqual([slug, shown], ['noahs-first-post', 0]);
+});
+
+test('a post cannot take the address of a page or another post', async () => {
+  const slug = async (source, title) => (await (await site.post('/api/posts', { ...draft, source, title }, headers)).json()).slug;
+  assert.equal(await slug('notion:a1', 'About'), 'about-2');
+  assert.equal(await slug('notion:a2', 'Older'), 'older-2');
+});
+
+test('incomplete posts are refused', async () => {
+  for (const part of [{ source: 'x' }, { title: ' ' }, { date: '2026-13-45' }, { markdown: '' }]) {
+    assert.equal((await site.post('/api/posts', { ...draft, source: 'notion:new', ...part }, headers)).status, 400);
+  }
+});
+
+test('an image follows the visibility of its post', async () => {
+  const { id } = await (await site.post('/api/posts', { ...draft, source: 'notion:pic', title: 'Pic', public: true }, headers)).json();
+  const put = (name, post) => fetch(`${site.origin}/api/images/${name}?post=${post}`, { method: 'PUT', body: new Uint8Array([1, 2, 3]), headers });
+  assert.equal((await put('c.png', id)).status, 200);
+  assert.equal((await put('c.svg', id)).status, 400);
+  assert.equal((await put('d.png', 999)).status, 404);
+  assert.deepEqual([...new Uint8Array(await (await site.get('/images/c.png')).arrayBuffer())], [1, 2, 3]);
+  await site.post('/admin/visibility', { id, public: false }, site.owner);
+  assert.equal((await site.get('/images/c.png')).status, 404);
+});
+
+test('WordPress markup becomes plain HTML with local links and images', () => {
+  const { html, images } = clean(
+    '<!-- x --><p class="wp-block-paragraph">See <a href="http://robbie.life/2022/01/07/can-the-fed/">this</a></p>' +
+    '<figure class="a"><img data-id="1" src="https://noahroberts351679784.wordpress.com/wp-content/uploads/a.jpeg?w=1024" alt="A &amp; B" class="z"></figure>');
+  assert.equal(images[0].url, 'https://noahroberts351679784.wordpress.com/wp-content/uploads/a.jpeg');
+  assert.equal(html, `<p>See <a href="/can-the-fed">this</a></p><figure><img src="/images/${images[0].name}" alt="A &amp; B" loading="lazy"></figure>`);
+});

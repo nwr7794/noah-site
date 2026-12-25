@@ -1,0 +1,42 @@
+// The public blog: the list, one post, and its images. Private posts look exactly like missing ones.
+import { missing, page } from './html.js';
+import { day, escape, longDay } from './text.js';
+
+export async function list(env, owner) {
+  const { results } = await env.DB.prepare('SELECT slug, title, date FROM posts WHERE public = 1 ORDER BY date DESC, id DESC').all();
+  let body = '';
+  let year = '';
+  for (const post of results) {
+    if (post.date.slice(0, 4) !== year) {
+      body += `${year && '</ul>'}<h2 class="year">${(year = post.date.slice(0, 4))}</h2><ul class="list">`;
+    }
+    body += `<li><a href="/${post.slug}">${escape(post.title)}</a><time datetime="${post.date}">${day(post.date, { month: 'short', day: 'numeric' })}</time></li>\n`;
+  }
+  return page({ path: '/', owner, body: body ? body + '</ul>' : '<p class="soft">Nothing here yet.</p>' });
+}
+
+export async function show(env, slug, owner) {
+  const post = await env.DB.prepare('SELECT title, date, html, public FROM posts WHERE slug = ? AND (public = 1 OR ?)').bind(slug, owner ? 1 : 0).first();
+  if (!post) return missing(owner);
+  const mark = post.public ? '' : ' · Private';
+  const body = `<h1>${escape(post.title)}</h1><time datetime="${post.date}">${longDay(post.date)}${mark}</time>\n<article>${post.html}</article>`;
+  return page({ title: post.title, owner, body });
+}
+
+// WordPress used /2024/12/29/slug/. Those links must keep working, but must not reveal a private post.
+export async function oldLink(env, slug, owner) {
+  const post = await env.DB.prepare('SELECT slug FROM posts WHERE slug = ? AND (public = 1 OR ?)').bind(slug, owner ? 1 : 0).first();
+  return post ? new Response(null, { status: 301, headers: { Location: '/' + post.slug, 'Cache-Control': 'no-cache' } }) : missing(owner);
+}
+
+export async function image(env, name, owner) {
+  const found = await env.DB.prepare(
+    'SELECT type, body FROM images JOIN posts ON posts.id = images.post WHERE name = ? AND (public = 1 OR ?)').bind(name, owner ? 1 : 0).first();
+  if (!found) return missing(owner);
+  return new Response(new Uint8Array(found.body), {
+    headers: {
+      'Content-Type': found.type, 'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': owner ? 'private, no-store' : 'public, max-age=3600',
+    },
+  });
+}

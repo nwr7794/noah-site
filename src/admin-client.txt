@@ -1,0 +1,22 @@
+// Runs in the owner's browser. Each switch saves at once and flips back if the save fails.
+const status = document.querySelector('#status');
+
+async function send(path, data) {
+  const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  if (!response.ok) throw new Error();
+  return response.json();
+}
+
+document.addEventListener('change', async ({ target }) => {
+  if (!target.dataset.post) return;
+  target.disabled = true;
+  try {
+    const { shown, total } = await send('/admin/visibility', { id: Number(target.dataset.post), public: target.checked });
+    document.querySelector('#count').textContent = `${shown} of ${total} are public`;
+    status.textContent = '';
+  } catch {
+    target.checked = !target.checked;
+    status.textContent = 'That did not save. Try again.';
+  }
+  target.disabled = false;
+});

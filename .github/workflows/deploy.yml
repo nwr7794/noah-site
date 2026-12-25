@@ -1,53 +1,44 @@
-name: Deploy to GitHub Pages
-
+# Every push to main runs the checks, then puts the site online. Brain gives the key only to this file on main.
+name: Release
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+    paths-ignore: ['**.md', '.github/worker/**', '.github/workflows/worker.yml']
   workflow_dispatch:
-
+    inputs:
+      import:
+        type: boolean
+        description: Copy the WordPress posts again
+        default: false
 permissions:
   contents: read
-  pages: write
   id-token: write
-
 concurrency:
-  group: "pages"
+  group: release
   cancel-in-progress: false
-
 jobs:
-  build:
-    name: Build
-    runs-on: ubuntu-latest
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      WRANGLER_SEND_METRICS: 'false'
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
         with:
-          node-version: "22"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build site
-        run: npm run build
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
-          path: ./dist
-
-  deploy:
-    name: Deploy
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+          node-version: '22'
+          cache: npm
+      - run: bash .github/worker/setup.sh
+      - run: ./check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: out
+          retention-days: 14
+      - run: node scripts/release.js
+      - if: inputs.import
+        run: node scripts/import-wordpress.js

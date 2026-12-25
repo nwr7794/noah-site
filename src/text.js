@@ -1,0 +1,11 @@
+// Text helpers with no other imports, so tests and scripts can load them alone.
+export const escape = (text) =>
+  String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// '2024-12-29' as 'Dec 29' or 'December 29, 2024'. UTC keeps the day from moving.
+export const day = (date, options) =>
+  new Date(date + 'T00:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...options });
+export const longDay = (date) => day(date, { year: 'numeric', month: 'long', day: 'numeric' });
+
+export const slugify = (title) =>
+  title.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f'’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'post';

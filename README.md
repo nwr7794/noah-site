@@ -1,167 +1,49 @@
-# Noah's Notes
+# Robbie.life
 
-A simple personal writing site built with [Astro](https://astro.build). Supports daily writing and longer essays, written in Markdown.
+Noah's personal site: a blog, an About page and a Projects page. It replaces the WordPress blog at [robbie.life](https://robbie.life).
 
-Live at: **https://nwr7794.github.io/noah-site/**
+**Status:** in progress. The preview is at [robbie-life.nwr7794.workers.dev](https://robbie-life.nwr7794.workers.dev). robbie.life still shows WordPress until Noah says to switch. Open work is in the [project issue](https://github.com/nwr7794/noah-site/issues?q=label%3Aproject).
 
----
+## How it works
 
-## Local development
+One Cloudflare Worker builds each page as plain HTML from one D1 database. Readers get one small file: no framework, no web fonts, no JavaScript and no tracking. Only the admin page uses a script.
 
-**Prerequisites:** Node.js 18 or later.
+| Path | What it is |
+| --- | --- |
+| `/` | Public posts by year. Titles and dates only. |
+| `/<slug>` | One post. A private post looks the same as a missing page. |
+| `/2024/12/29/<slug>/` | Old WordPress links. They lead to the post if it is public. |
+| `/about`, `/projects` | Fixed pages in [src/pages.js](src/pages.js) |
+| `/admin` | For Noah: switch posts between public and private |
+| `/api/...` | The one way in for content, for signed calls from Brain |
 
-```bash
-# Install dependencies
-npm install
+| Folder | What is in it |
+| --- | --- |
+| [src](src) | The Worker. Start at [index.js](src/index.js). |
+| [migrations](migrations) | Database changes, in order. Never edit one that has run. |
+| [scripts](scripts) | Release, the WordPress import and local development |
+| [test](test) | Checks against the real Worker runtime and a real browser |
+| [docs/decisions.md](docs/decisions.md) | What Noah decided and why |
 
-# Start the dev server (http://localhost:4321)
-npm run dev
+**Posts are never in this repository**, because it is public and some posts are private. They live only in the database.
 
-# Build the site
-npm run build
+## Work on it
 
-# Preview the production build locally
-npm run preview
+Needs Node 22.
+
+```sh
+npm ci
+npx playwright install chromium   # once
+npm run dev                       # sample posts and an owner sign-in link
+./check.sh                        # screenshots go to out/
 ```
 
----
+## Release
 
-## Adding a post
+A push to `main` runs [Release](.github/workflows/deploy.yml): checks, database changes, code, then a check of the live site. Undo a bad release with `git revert`. To copy the WordPress posts again, run Release by hand with **import**. It updates text and never changes what is public.
 
-### Daily post
+## Access
 
-Create a new Markdown file in `src/content/daily/`:
-
-```
-src/content/daily/my-post-slug.md
-```
-
-Add frontmatter at the top:
-
-```markdown
----
-title: "Your post title"
-date: 2024-06-24
-description: "A short summary (optional)."
-draft: false
----
-
-Write your content here in Markdown.
-```
-
-The filename (minus `.md`) becomes the URL slug. For example, `my-post-slug.md` is published at `/noah-site/daily/my-post-slug/`.
-
-### Long-form essay
-
-Create a new Markdown file in `src/content/long-form/`:
-
-```
-src/content/long-form/my-essay-slug.md
-```
-
-Use the same frontmatter format:
-
-```markdown
----
-title: "Your essay title"
-date: 2024-06-24
-description: "A short summary (optional)."
-draft: false
----
-
-Write your essay content here.
-```
-
-Published at `/noah-site/long-form/my-essay-slug/`.
-
-### Draft posts
-
-Set `draft: true` in frontmatter to prevent a post from appearing on the site:
-
-```markdown
----
-title: "Work in progress"
-date: 2024-06-24
-draft: true
----
-```
-
-Draft posts are excluded from the homepage, listing pages, and RSS feed.
-
----
-
-## Frontmatter reference
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `title` | string | yes | Post title |
-| `date` | date (YYYY-MM-DD) | yes | Publication date |
-| `description` | string | no | Short summary shown in listings and RSS |
-| `draft` | boolean | no | If `true`, post is hidden. Defaults to `false`. |
-
----
-
-## Routes
-
-| Path | Description |
-|---|---|
-| `/noah-site/` | Homepage with recent posts from both sections |
-| `/noah-site/daily/` | All daily posts |
-| `/noah-site/daily/[slug]/` | Individual daily post |
-| `/noah-site/long-form/` | All long-form essays |
-| `/noah-site/long-form/[slug]/` | Individual long-form essay |
-| `/noah-site/rss.xml` | RSS feed |
-
----
-
-## Deployment
-
-The site deploys automatically to [GitHub Pages](https://pages.github.com/) when you push to `main`. The workflow is defined in `.github/workflows/deploy.yml`.
-
-**To deploy:**
-
-1. Push your changes to the `main` branch.
-2. GitHub Actions builds the site and publishes it automatically.
-3. The live site updates at `https://nwr7794.github.io/noah-site/`.
-
-### Moving to another host
-
-The site is a standard static build. To deploy elsewhere:
-
-- **Vercel or Netlify:** Run `npm run build`. The output is in `./dist`. Point your host at that directory. Remove or update the `base` setting in `astro.config.mjs` if your new host serves the site from the root domain.
-- **Any static host:** Upload the contents of `./dist` to your host.
-
-The only GitHub Pages–specific configuration is the `base: '/noah-site'` and `site` values in `astro.config.mjs`. Update those to match your new host.
-
----
-
-## Project structure
-
-```
-src/
-  content/
-    config.ts           # Content collection schema
-    daily/              # Daily post Markdown files
-    long-form/          # Long-form essay Markdown files
-  layouts/
-    BaseLayout.astro    # Page shell (header, footer, nav)
-    PostLayout.astro    # Individual post layout
-  pages/
-    index.astro         # Homepage
-    daily/
-      index.astro       # Daily listing
-      [slug].astro      # Individual daily post
-    long-form/
-      index.astro       # Long-form listing
-      [slug].astro      # Individual long-form post
-    rss.xml.ts          # RSS feed
-  styles/
-    global.css          # Site-wide styles
-public/
-  favicon.svg
-.github/
-  workflows/
-    deploy.yml          # GitHub Pages deployment
-astro.config.mjs
-package.json
-```
+- Noah signs in through [Brain](https://nwr7794--brain-connections.us-east.modal.run/), which already checks the Google account. Brain sends a ticket that lasts one minute, and the site keeps a cookie for 90 days.
+- Brain signs each publish call the same way. Both use `SITE_KEY`, which Brain derives and the release sets.
+- The Cloudflare token is on Brain's Connections page. Brain gives it only to `deploy.yml` on `main`. This repository stores no key.

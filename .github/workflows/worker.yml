@@ -1,0 +1,108 @@
+# Builds one labelled issue with a cheap model, then starts the next one. Copied from nwr7794/brain-functions, which explains it.
+name: Worker
+on:
+  issues:
+    types: [labeled, closed]
+  schedule:
+    - cron: '17 */6 * * *'  # Continues after a pause and repeats a review request that got lost.
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: worker
+  queue: max  # A cancelled run would send an email.
+jobs:
+  work:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    # Read access only. The model runs here.
+    permissions:
+      contents: read
+      issues: read
+      id-token: write
+    outputs:
+      issue: ${{ steps.pick.outputs.issue }}
+      remind: ${{ steps.pick.outputs.remind }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Choose the next task
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/worker/worker.py pick
+      - name: Keep the task
+        if: steps.pick.outputs.issue
+        uses: actions/upload-artifact@v4
+        with:
+          name: task
+          path: out/task.json
+          retention-days: 7
+      - name: Install OpenCode
+        if: steps.pick.outputs.issue
+        run: npm install -g opencode-ai@1.19.6
+      - name: Build and check
+        if: steps.pick.outputs.issue
+        run: python .github/worker/worker.py work
+      - name: Keep the result
+        if: always() && steps.pick.outputs.issue
+        uses: actions/upload-artifact@v4
+        with:
+          name: result
+          path: |
+            out/result.json
+            out/work.bundle
+          if-no-files-found: ignore
+          retention-days: 7
+  publish:
+    needs: work
+    if: always() && needs.work.outputs.issue
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      actions: write
+      statuses: write
+      pull-requests: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish and report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/worker/worker.py publish
+  remind:
+    needs: work
+    if: always() && needs.work.outputs.remind
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Ask for the review again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/worker/worker.py remind

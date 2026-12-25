@@ -1,0 +1,26 @@
+# Decisions
+
+Newest first. Add a dated line when Noah decides something or a choice would surprise the next person.
+
+## From Noah, 2026-12-25
+
+- Name: **Robbie.life** for now. Pages: Blog, About, Projects.
+- New design, simpler and cleaner than WordPress. Slightly warm off-white background. No post previews.
+- One Blog section, with no split between daily and long posts. Old WordPress tags stay in the database and are not shown.
+- Move all 153 posts, but not all public. Easy switch for one post, and in bulk by date.
+- No comments move.
+- Subscriber emails come later, as a switch on the admin page. Off for now.
+- Noah writes in Notion, mostly in Daily Thoughts, but that may change. An assistant finds the page and confirms it with Noah. Then a fixed script on Modal publishes it. Its only input is the Notion ID or link.
+- Editing a post after it is published can wait.
+- The site must be very light and fast.
+- Hosting on Cloudflare.
+- A macro dashboard will probably join this site later. It has not started. Wait for Noah's word.
+
+## Technical choices
+
+- **A Worker and a database, not a static site.** A switch from public to private works at once, and private text never reaches a public file or Git history.
+- **No framework.** The site has a few page types. Template strings keep a page under one network round trip.
+- **`/slug` addresses.** Old dated links redirect, so nothing breaks at the switch.
+- **All imported posts start private.** Noah chooses what to show before the switch.
+- **WordPress cover photos are stored but not shown.** They are stock pictures and do not fit the design.
+- **`source` names the origin of each post.** It stops the same Notion page from being published twice.

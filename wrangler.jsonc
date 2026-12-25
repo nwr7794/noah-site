@@ -1,0 +1,15 @@
+{
+  // The site runs as one Cloudflare Worker with one D1 database.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "robbie-life",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": { "SIGN_IN": "https://nwr7794--brain-connections.us-east.modal.run/site/login" },
+  "rules": [{ "type": "Text", "globs": ["**/*.css", "**/*.txt"], "fallthrough": true }],
+  // The release fills in the real database id. It is looked up by name.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "robbie-life", "database_id": "local", "migrations_dir": "migrations" }
+  ]
+}
