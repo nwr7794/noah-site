@@ -14,7 +14,8 @@ One Cloudflare Worker builds each page as plain HTML from one D1 database. Reade
 | `/<slug>` | One post. A private post looks the same as a missing page. |
 | `/2024/12/29/<slug>/` | Old WordPress links. They lead to the post if it is public. |
 | `/about`, `/projects` | Fixed pages in [src/pages.js](src/pages.js) |
-| `/admin` | For Noah: switch posts between public and private |
+| `/feed.xml`, `/sitemap.xml`, `/robots.txt` | For feed readers and search engines. Public posts only. |
+| `/admin` | For Noah: switch posts between public and private, one by one or by date range. Also the subscriber email switch, which sends nothing yet. |
 | `/api/...` | The one way in for content, for signed calls from Brain |
 
 | Folder | What is in it |

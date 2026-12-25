@@ -42,6 +42,7 @@ test('public pages have sharing metadata and private or missing pages are noinde
   assert.ok(post.includes('<meta property="og:type" content="article">'));
 
   assert.equal(summary('<p>A &amp; B</p><p>C</p>'), 'A & B C');
+  assert.equal(summary('<p>A <a href="/x">link</a>, <strong>bold</strong>.<br>Next</p>'), 'A link, bold. Next');
   const long = summary('<p>' + 'word '.repeat(80) + '</p>');
   assert.ok(long.length <= 156 && long.endsWith('word…'));
 

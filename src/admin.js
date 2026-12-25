@@ -9,7 +9,7 @@ export async function admin(env) {
     `<li data-date="${post.date}"><span><a href="/${post.slug}">${escape(post.title)}</a><br><time datetime="${post.date}">${longDay(post.date)}</time></span>` +
     `<input type="checkbox" role="switch" data-post="${post.id}" aria-label="Public: ${escape(post.title)}"${post.public ? ' checked' : ''}></li>`);
   const shown = results.filter((post) => post.public).length;
-  const body = `<ul class="list"><li><span>Email subscribers about new posts<br><span class="soft">No email service is connected yet, so nothing is sent.</span></span>
+  const body = `<ul class="list setting"><li><span>Email subscribers about new posts<br><span class="soft">No email service is connected yet, so nothing is sent.</span></span>
 <input type="checkbox" role="switch" data-email aria-label="Email subscribers about new posts"${emailSetting?.value === 'on' ? ' checked' : ''}></li></ul>
 <h1>Posts</h1><p class="soft" id="count">${shown} of ${results.length} are public</p>
 <p id="status" role="status"></p>

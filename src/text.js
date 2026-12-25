@@ -17,6 +17,7 @@ const decodeEntity = (_, entity) => {
 export function summary(html) {
   const text = String(html)
     .replace(/<!--[^]*?-->/g, ' ')
+    .replace(/<\/?(?:a|abbr|b|code|del|em|i|mark|s|small|span|strong|sub|sup|u)\b[^>]*>/gi, '') // Inside a sentence: no space.
     .replace(/<[^>]*>/g, ' ')
     .replace(/&(#(?:x[\da-f]+|\d+)|[a-z][\da-z]+);/gi, decodeEntity)
     .replace(/\s+/g, ' ')

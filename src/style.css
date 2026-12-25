@@ -31,8 +31,8 @@ blockquote{margin:24px 0;padding-left:18px;border-left:2px solid var(--line);col
 pre{overflow-x:auto}
 table{display:block;overflow-x:auto;border-collapse:collapse}
 th,td{padding:8px 16px 8px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-.admin{margin-bottom:32px}
-.admin li{align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.admin,.setting{margin-bottom:32px}
+.admin li,.setting li{align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .admin li[hidden]{display:none}
 .range{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 24px}
 .range label{font-size:15px;color:var(--soft)}
