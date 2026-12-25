@@ -145,6 +145,36 @@ test('the owner can flip a switch', async () => {
   await context.close();
 });
 
+test('the owner can change visibility while reading a post', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const [name, value] = site.cookie.split('=');
+  await context.addCookies([{ name, value, url: site.origin.replace('http:', 'https:'), secure: true }]);
+  await site.db.prepare('UPDATE posts SET public = 0 WHERE id = 2').run();
+  const page = await context.newPage();
+  await page.goto(site.origin + '/secret');
+  await page.screenshot({ path: 'out/phone-owner-post.png' });
+  const visibility = page.locator('[data-post="2"]');
+  assert.equal(await visibility.isChecked(), false);
+  assert.equal(await page.locator('script[src="/admin/post.js"]').count(), 1);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
+  await visibility.check();
+  await page.waitForFunction(() => {
+    const input = document.querySelector('[data-post="2"]');
+    return input.checked && !input.disabled;
+  });
+  const reader = await site.get('/secret');
+  assert.equal(reader.status, 200);
+  const readerHtml = await reader.text();
+  assert.doesNotMatch(readerHtml, /<script|<input|data-post/);
+
+  await context.route('**/admin/visibility', (route) => route.abort());
+  await visibility.uncheck();
+  await page.getByText('That did not save. Try again.').waitFor();
+  assert.equal(await visibility.isChecked(), true);
+  assert.equal((await site.get('/secret')).status, 200);
+  await context.close();
+});
+
 test('the owner can make a year private with two taps, without touching other years', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const [name, value] = site.cookie.split('=');

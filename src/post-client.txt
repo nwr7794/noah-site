@@ -1,0 +1,21 @@
+const input = document.querySelector('[data-post]');
+const status = document.querySelector('#status');
+
+input.addEventListener('change', async () => {
+  const shown = input.checked;
+  input.disabled = true;
+  status.textContent = '';
+  try {
+    const response = await fetch('/admin/visibility', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: [Number(input.dataset.post)], public: shown }),
+    });
+    if (!response.ok) throw new Error();
+    status.textContent = '';
+  } catch {
+    input.checked = !shown;
+    status.textContent = 'That did not save. Try again.';
+  }
+  input.disabled = false;
+});

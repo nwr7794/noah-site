@@ -1,5 +1,6 @@
 // Every request enters here. Owner routes are checked in one place, before any handler runs.
 import adminClient from './admin-client.txt';
+import postClient from './post-client.txt';
 import { admin, setRange, setting, setVisibility } from './admin.js';
 import { api } from './api.js';
 import { enter, isOwner, leave, sameSite } from './auth.js';
@@ -13,6 +14,7 @@ import { isOn } from './settings.js';
 const OWNER = {
   'GET /admin': (request, env) => admin(env),
   'GET /admin.js': () => new Response(adminClient, { headers: { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-cache' } }),
+  'GET /admin/post.js': () => new Response(postClient, { headers: { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-cache' } }),
   'POST /admin/visibility': setVisibility,
   'POST /admin/visibility/range': setRange,
   'POST /admin/settings': setting,

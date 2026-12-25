@@ -16,11 +16,13 @@ export async function list(env, view) {
 }
 
 export async function show(env, slug, view) {
-  const post = await env.DB.prepare('SELECT title, date, html, public FROM posts WHERE slug = ? AND (public = 1 OR ?)').bind(slug, view.owner ? 1 : 0).first();
+  const post = await env.DB.prepare('SELECT id, title, date, html, public FROM posts WHERE slug = ? AND (public = 1 OR ?)').bind(slug, view.owner ? 1 : 0).first();
   if (!post) return missing(view);
-  const mark = post.public ? '' : ' · Private';
-  const body = `<h1>${escape(post.title)}</h1><time datetime="${post.date}">${longDay(post.date)}${mark}</time>\n<article>${post.html}</article>`;
-  return page({ title: post.title, path: '/' + slug, description: summary(post.html), type: 'article', noindex: !post.public, ...view, body });
+  const visibility = view.owner
+    ? `<div class="post-visibility"><label for="post-public">Public</label><input id="post-public" type="checkbox" role="switch" data-post="${escape(post.id)}"${post.public ? ' checked' : ''}><span id="status" role="status"></span></div>`
+    : '';
+  const body = `<h1>${escape(post.title)}</h1><time datetime="${post.date}">${longDay(post.date)}</time>${visibility}\n<article>${post.html}</article>`;
+  return page({ title: post.title, path: '/' + slug, description: summary(post.html), type: 'article', noindex: !post.public, ...view, body, script: view.owner ? '/admin/post.js' : '' });
 }
 
 // WordPress used /2024/12/29/slug/. Those links must keep working, but must not reveal a private post.
