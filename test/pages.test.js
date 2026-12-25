@@ -28,6 +28,30 @@ test('an old WordPress link leads to the post', async () => {
   assert.equal(reply.headers.get('Location'), '/older');
 });
 
+test('the RSS feed contains public posts and every page advertises it', async () => {
+  const reply = await site.get('/feed.xml', site.owner);
+  const xml = await reply.text();
+  assert.equal(reply.status, 200);
+  assert.match(reply.headers.get('Content-Type'), /^application\/rss\+xml; charset=utf-8$/);
+  assert.equal(reply.headers.get('Cache-Control'), 'no-cache');
+  assert.ok(xml.includes(`<link>${site.origin}</link>`));
+  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((match) => match[1]);
+  assert.equal(items.length, 2);
+  const links = items.map((item) => item.match(/<link>(.*?)<\/link>/)[1]);
+  assert.ok(links.every((link) => link.startsWith(`${site.origin}/`)));
+  assert.deepEqual(items.map((item) => item.match(/<guid>(.*?)<\/guid>/)[1]), links);
+  const dates = items.map((item) => Date.parse(item.match(/<pubDate>(.*?)<\/pubDate>/)[1]));
+  assert.ok(dates[0] > dates[1]);
+  assert.ok(xml.includes(`src=&quot;${site.origin}/images/`));
+  assert.ok(xml.includes('&lt;p&gt;'));
+  for (const path of ['/feed', '/feed/']) {
+    const redirect = await site.get(path);
+    assert.equal(redirect.status, 301);
+    assert.equal(redirect.headers.get('Location'), '/feed.xml');
+  }
+  assert.match(await (await site.get('/')).text(), /rel="alternate" type="application\/rss\+xml"/);
+});
+
 for (const [size, width, height] of [['phone', 390, 844], ['desktop', 1280, 800]]) {
   test(`every page fits and loads light on a ${size}`, async () => {
     const context = await browser.newContext({ viewport: { width, height } });

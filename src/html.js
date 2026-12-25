@@ -13,6 +13,7 @@ export function page({ title, path, body, status = 200, owner = false, script = 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title ? `${escape(title)} · ${SITE}` : SITE}</title>
+<link rel="alternate" type="application/rss+xml" title="Robbie.life" href="/feed.xml">
 <style>${css}</style>
 <header><a href="/">${SITE}</a><nav>${nav.join('')}</nav></header>
 <main>
