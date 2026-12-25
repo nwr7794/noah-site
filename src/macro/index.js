@@ -25,7 +25,7 @@ async function details(env, chart, range, view) {
   const latest = await read(env, chart, range).then(
     (lines) => `<ul class="list">${lines.map(({ name, points }) => `<li><span>${escape(name)}: <strong>${format(points.at(-1)[1], chart.unit)}</strong></span>` +
       `<time datetime="${points.at(-1)[0]}">${longDay(points.at(-1)[0])}</time></li>`).join('')}</ul>`,
-    (error) => { if (error instanceof Unavailable) return `<p>${escape(error.message)}.</p>`; throw error; });
+    (error) => { if (error instanceof Unavailable) return `<p>${escape(error.message)}</p>`; throw error; });
   const ids = [...new Set(chart.lines.flatMap((line) => [line.series, line.over]).filter(Boolean))];
   const source = ids.map((id) => `<a href="https://fred.stlouisfed.org/series/${id}">${id}</a>`).join(', ');
   return page({ title: chart.title, path, noindex: true, ...view, body: `<p class="back"><a href="/macro?range=${range}">← Macro</a></p><h1>${escape(chart.title)}</h1>` +
