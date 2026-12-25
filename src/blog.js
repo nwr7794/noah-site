@@ -18,10 +18,20 @@ export async function list(env, view) {
 export async function show(env, slug, view) {
   const post = await env.DB.prepare('SELECT id, title, date, html, public FROM posts WHERE slug = ? AND (public = 1 OR ?)').bind(slug, view.owner ? 1 : 0).first();
   if (!post) return missing(view);
+  const visibilityFilter = 'public = 1 OR ?';
+  const [previous, next] = await Promise.all([
+    env.DB.prepare(`SELECT slug, title FROM posts WHERE (${visibilityFilter}) AND (date < ? OR (date = ? AND id < ?)) ORDER BY date DESC, id DESC LIMIT 1`)
+      .bind(view.owner ? 1 : 0, post.date, post.date, post.id).first(),
+    env.DB.prepare(`SELECT slug, title FROM posts WHERE (${visibilityFilter}) AND (date > ? OR (date = ? AND id > ?)) ORDER BY date ASC, id ASC LIMIT 1`)
+      .bind(view.owner ? 1 : 0, post.date, post.date, post.id).first(),
+  ]);
   const visibility = view.owner
     ? `<div class="post-visibility"><label for="post-public">Public</label><input id="post-public" type="checkbox" role="switch" data-post="${escape(post.id)}"${post.public ? ' checked' : ''}><span id="status" role="status"></span></div>`
     : '';
-  const body = `<h1>${escape(post.title)}</h1><time datetime="${post.date}">${longDay(post.date)}</time>${visibility}\n<article>${post.html}</article>`;
+  const more = previous || next
+    ? `\n<nav class="more" aria-label="More posts">${previous ? `<a class="more-prev" href="/${escape(previous.slug)}" rel="prev"><span aria-hidden="true">←</span> ${escape(previous.title)}</a>` : ''}${next ? `<a class="more-next" href="/${escape(next.slug)}" rel="next">${escape(next.title)} <span aria-hidden="true">→</span></a>` : ''}</nav>`
+    : '';
+  const body = `<h1>${escape(post.title)}</h1><time datetime="${post.date}">${longDay(post.date)}</time>${visibility}\n<article>${post.html}</article>${more}`;
   return page({ title: post.title, path: '/' + slug, description: summary(post.html), type: 'article', noindex: !post.public, ...view, body, script: view.owner ? '/admin/post.js' : '' });
 }
 

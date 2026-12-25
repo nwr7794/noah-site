@@ -175,6 +175,43 @@ test('the owner can change visibility while reading a post', async () => {
   await context.close();
 });
 
+test('posts link to adjacent posts in date and id order without exposing private posts', async () => {
+  const posts = [
+    [1, 'sample-old', 'Sample old', '2024-01-01', '<p>Sample.</p>', 1],
+    [2, 'sample-hidden', 'Sample hidden', '2024-02-01', '<p>Sample.</p>', 0],
+    [3, 'sample-current', 'Q & A', '2024-03-01', '<p>Sample.</p>', 1],
+    [4, 'sample-new', 'Sample new', '2024-03-01', '<p>Sample.</p>', 1],
+  ];
+  const sample = await start({ posts });
+  try {
+    const links = async (path, headers) => {
+      const html = await (await sample.get(path, headers)).text();
+      const nav = html.split('</article>')[1];
+      return [...nav.matchAll(/<a\b[^>]*>/g)].map(([tag]) => [
+        /rel="(\w+)"/.exec(tag)?.[1], /href="([^"]+)"/.exec(tag)?.[1],
+      ]);
+    };
+    assert.deepEqual(await links('/sample-old'), [['next', '/sample-current']]);
+    assert.deepEqual(await links('/sample-current'), [['prev', '/sample-old'], ['next', '/sample-new']]);
+    assert.deepEqual(await links('/sample-new'), [['prev', '/sample-current']]);
+    assert.deepEqual(await links('/sample-current', sample.owner), [['prev', '/sample-hidden'], ['next', '/sample-new']]);
+    const current = await (await sample.get('/sample-current')).text();
+    assert.ok(current.includes('<span aria-hidden="true">←</span> Sample old'));
+    assert.ok(!current.includes('Sample hidden'));
+    const newest = await (await sample.get('/sample-new')).text();
+    assert.ok(newest.includes('<span aria-hidden="true">←</span> Q &amp; A'));
+
+    const solo = await start({ posts: [[1, 'sample-solo', 'Sample solo', '2024-01-01', '<p>Sample.</p>', 1]] });
+    try {
+      assert.doesNotMatch(await (await solo.get('/sample-solo')).text(), /<nav class="more"/);
+    } finally {
+      await solo.stop();
+    }
+  } finally {
+    await sample.stop();
+  }
+});
+
 test('the owner can make a year private with two taps, without touching other years', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const [name, value] = site.cookie.split('=');
