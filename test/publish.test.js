@@ -35,6 +35,19 @@ test('publishing the same page again changes nothing unless asked, and keeps its
   assert.deepEqual([slug, shown], ['noahs-first-post', 0]);
 });
 
+test('a new preview replaces a private post but never a public one', async () => {
+  const page = { ...draft, source: 'notion:flow', title: '6/25 - note to self', update: 'private' };
+  const first = await (await site.post('/api/posts', page, headers)).json();
+  const second = await (await site.post('/api/posts', { ...page, title: 'Real title', markdown: 'Better' }, headers)).json();
+  assert.deepEqual([second.id, second.slug, second.public], [first.id, 'real-title', 0]);
+  assert.equal((await site.get('/real-title')).status, 404);
+  assert.equal((await site.post('/api/publish', { source: 'notion:flow' }, { Origin: site.origin })).status, 403);
+  assert.equal((await site.post('/api/publish', { source: 'notion:none' }, headers)).status, 404);
+  assert.equal((await site.post('/api/publish', { source: 'notion:flow' }, headers)).status, 200);
+  assert.match(await (await site.get('/real-title')).text(), /Better/);
+  assert.equal((await site.post('/api/posts', { ...page, markdown: 'Worse' }, headers)).status, 409);
+});
+
 test('a post cannot take the address of a page or another post', async () => {
   const slug = async (source, title) => (await (await site.post('/api/posts', { ...draft, source, title }, headers)).json()).slug;
   assert.equal(await slug('notion:a1', 'About'), 'about-2');

@@ -14,21 +14,24 @@ export async function api(request, env, pathname) {
   const token = (request.headers.get('Authorization') || '').replace(/^Bearer /, '');
   if (!(await valid(env, 'publish', token))) return bad('Not allowed', 403);
   if (request.method === 'POST' && pathname === '/api/posts') return savePost(request, env);
+  if (request.method === 'POST' && pathname === '/api/publish') return publishPost(request, env);
   const name = /^\/api\/images\/([\w-]+\.(\w+))$/.exec(pathname);
   if (request.method === 'PUT' && name) return saveImage(request, env, name[1], IMAGES[name[2]]);
   return bad('Not found', 404);
 }
 
-async function freeSlug(env, wanted) {
+async function freeSlug(env, wanted, self = 0) {
   for (let n = 1; ; n++) {
     const slug = n === 1 ? wanted : `${wanted}-${n}`;
     if (RESERVED.includes(slug)) continue;
-    if (!(await env.DB.prepare('SELECT 1 FROM posts WHERE slug = ?').bind(slug).first())) return slug;
+    if (!(await env.DB.prepare('SELECT 1 FROM posts WHERE slug = ? AND id != ?').bind(slug, self).first())) return slug;
   }
 }
 
 // {source, title, date, html or markdown, slug?, tags?, public?, update?}
-// A post is private unless `public` is true. An existing post changes only with `update`, and keeps its address and visibility.
+// A new post is private unless `public` is true. An existing post keeps its visibility, and changes only with:
+// - `update: true`: new text at the same address (the WordPress import)
+// - `update: 'private'`: a new preview, refused once the post is public. Its address follows the title.
 async function savePost(request, env) {
   const post = await request.json().catch(() => ({}));
   if (!/^(wordpress|notion):[\w-]+$/.test(post.source || '')) return bad('source must be wordpress:<id> or notion:<id>');
@@ -40,16 +43,27 @@ async function savePost(request, env) {
   const tags = JSON.stringify(post.tags || []);
 
   const old = await env.DB.prepare('SELECT id, slug, public FROM posts WHERE source = ?').bind(post.source).first();
-  if (old && !post.update) return reply({ error: 'Already on the site', ...old }, 409);
+  const preview = post.update === 'private';
+  if (old && post.update !== true && !(preview && !old.public)) return reply({ error: 'Already on the site', ...old }, 409);
   if (old) {
-    await env.DB.prepare('UPDATE posts SET title = ?, date = ?, html = ?, tags = ?, updated = CURRENT_TIMESTAMP WHERE id = ?')
-      .bind(title, post.date, html, tags, old.id).run();
-    return reply(old);
+    const slug = preview ? await freeSlug(env, slugify(title), old.id) : old.slug;
+    const steps = [env.DB.prepare('UPDATE posts SET slug = ?, title = ?, date = ?, html = ?, tags = ?, updated = CURRENT_TIMESTAMP WHERE id = ?')
+      .bind(slug, title, post.date, html, tags, old.id)];
+    if (preview) steps.push(env.DB.prepare('DELETE FROM images WHERE post = ?').bind(old.id)); // The preview sends them again.
+    await env.DB.batch(steps);
+    return reply({ ...old, slug });
   }
   const slug = await freeSlug(env, slugify(post.slug || title));
   const added = await env.DB.prepare('INSERT INTO posts (slug, title, date, html, public, tags, source) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, slug, public')
     .bind(slug, title, post.date, html, post.public === true ? 1 : 0, tags, post.source).first();
   return reply(added, 201);
+}
+
+// {source}. Safe to repeat.
+async function publishPost(request, env) {
+  const { source } = await request.json().catch(() => ({}));
+  const post = await env.DB.prepare('UPDATE posts SET public = 1, updated = CURRENT_TIMESTAMP WHERE source = ? RETURNING id, slug, public').bind(source ?? '').first();
+  return post ? reply(post) : bad('No such post', 404);
 }
 
 async function saveImage(request, env, name, type) {
