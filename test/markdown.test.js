@@ -70,3 +70,20 @@ test('the sample reads like a clean post', () => {
   const local = render('![near](/images/a.png) and [near](#anchor)'); // local addresses pass
   assert.ok(local.includes('src="/images/a.png"') && local.includes('href="#anchor"'));
 });
+
+test('blocks that Notion sends in tag form become normal blocks', () => {
+  const html = render(
+    '<h2 color="blue">Blue head</h2>\n\n<toggle heading="h3">\nTitle\n\nInside *words*\n</toggle>\n\n' +
+    '<p color="red">\nRed words\n</p>\n\n<ul>\n<li color="red">one\n\n- kid\n</li>\n</ul>\n\n<ol><li>first</li></ol>\n\n' +
+    '<table header-row="true">\n<colgroup><col width="180" /></colgroup>\n<tr>\n<th>A</th><th color="red">B | c</th>\n</tr>\n<tr><td>1<br />2</td><td>**3**</td></tr>\n</table>\n\n' +
+    'On <date start="2026-12-24" end="2026-12-26" />. Not a tag: \\<page>.\n\n' +
+    'a <folder url="https://n/4">Private folder</folder> b');
+  for (const part of ['<h3>Blue head</h3>', '<h4>Title</h4>', '<p>Inside <em>words</em></p>', '<p>Red words</p>', '<li>kid</li>', '<ol>\n<li>first</li>',
+    '<th>B | c</th>', '<td>1<br>2</td>', '<td><strong>3</strong></td>', 'On December 24, 2026 to December 26, 2026. Not a tag: &lt;page&gt;.']) assert.ok(html.includes(part), part);
+  assert.doesNotMatch(html, /color=|Private folder|https:\/\/n\/4|&lt;(?!page)/);
+});
+
+test('a code block keeps every line inside a callout, and braces in the text stay', () => {
+  const html = render('<callout icon="x">\nTitle\n\n```js\nif (a < b) {}\n\nmore()\n```\n</callout>\n\nafter {x=1}');
+  assert.match(html, /<blockquote>\s*<p>Title<\/p>\s*<pre><code>if \(a &lt; b\) \{\}\n\nmore\(\)<\/code><\/pre>\s*<\/blockquote>\s*<p>after \{x=1\}<\/p>/);
+});

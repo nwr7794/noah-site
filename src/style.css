@@ -29,6 +29,8 @@ figure{margin:28px 0}
 figcaption{color:var(--soft);font-size:15px}
 blockquote{margin:24px 0;padding-left:18px;border-left:2px solid var(--line);color:var(--soft)}
 pre{overflow-x:auto}
+table{display:block;overflow-x:auto;border-collapse:collapse}
+th,td{padding:8px 16px 8px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .admin{margin-bottom:32px}
 .admin li{align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .admin li[hidden]{display:none}
