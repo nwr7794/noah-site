@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import { chromium } from 'playwright';
 import { CHARTS } from '../src/macro/catalog.js';
-import { format, ticks } from '../src/macro/draw.js';
+import { format, period, ticks } from '../src/macro/draw.js';
 import { fakeFred } from './fred.js';
 import { start } from './site.js';
 
@@ -43,6 +43,16 @@ test('every chart in the catalog draws at each range', async () => {
   }
 });
 
+test('charts shade recessions and still draw when USREC fails', async () => {
+  const get = async () => site.get('/macro/unemployment.svg?range=max', site.owner);
+  const svg = await (await get()).text();
+  assert.equal((svg.match(/<rect class="recession"/g) || []).length, 2);
+  fred.answer = (query) => query.series_id === 'USREC' ? [500, {}] : normal(query);
+  const reply = await get();
+  assert.equal(reply.status, 200);
+  assert.doesNotMatch(await reply.text(), /<rect class="recession"/);
+});
+
 test('totals, averages and ratios are right', async () => {
   const answers = { MTSDS133FMS: recent(Array(30).fill(-150000)), GDP: recent([20000, ...Array(29).fill(30000)]), PAYEMS: recent([...Array(27).fill(10), 100, 200, 330]) };
   fred.answer = ({ series_id: id }) => [200, { observations: answers[id] }];
@@ -64,17 +74,40 @@ test('when FRED fails the page says so, and the key stays secret', async () => {
     fred.answer = () => answer;
     const [svg, html] = [await site.get('/macro/cpi.svg', site.owner), await site.get('/macro/cpi', site.owner)];
     assert.deepEqual([svg.status, html.status], [502, 200]);
-    for (const text of [await svg.text(), await html.text()]) {
+    const [svgText, htmlText] = [await svg.text(), await html.text()];
+    for (const text of [svgText, htmlText]) {
       assert.match(text, /FRED (answered|has no)/);
       assert.doesNotMatch(text, /made-up-key/);
     }
+    assert.doesNotMatch(htmlText, /<h2>Recent values<\/h2>|<table/);
   }
+});
+
+test('recent values are newest first and show gaps', async () => {
+  const core = recent([1, 2, 3]);
+  const all = core.slice(0, 2).map((row, at) => ({ ...row, value: String((at + 1) * 10) }));
+  fred.answer = ({ series_id: id }) => [200, { observations: id === 'CPILFENS' ? core : all }];
+  const html = await (await site.get('/macro/cpi', site.owner)).text();
+  const table = /<table[\s\S]*?<\/table>/.exec(html)?.[0];
+  const rows = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((row) => [...row[1].matchAll(/<(?:th|td)[^>]*>([\s\S]*?)<\/(?:th|td)>/g)].map((cell) => cell[1]));
+  assert.deepEqual(rows[0], ['Date', 'Core', 'All items']);
+  assert.deepEqual(rows[1].slice(1), ['3.00%', '–']);
+  assert.deepEqual(rows[2].slice(1), ['2.00%', '20.00%']);
+  assert.deepEqual(rows.map((row) => row[0]), ['Date', ...core.slice().reverse().map(({ date }) => period(core.map(({ date, value }) => [date, Number(value)]), date))]);
 });
 
 test('scales and numbers are readable', () => {
   assert.deepEqual(ticks(0.2, 3.9), [0, 1, 2, 3, 4]);
   assert.deepEqual(ticks(-6.2, 0), [-8, -6, -4, -2, 0]);
   assert.deepEqual([format(-0.004, '%'), format(-1.5, 'points'), format(6012.4, 'index'), format(71.25, 'index'), format(147.4, 'K')], ['0.00%', '−1.50', '6,012', '71.3', '147K']);
+});
+
+test('latest values show the period they cover', () => {
+  assert.equal(period([['2026-04-01', 1], ['2026-07-01', 2]]), 'Q3 2026');
+  assert.equal(period([['2026-10-01', 1], ['2026-11-01', 2]]), 'Nov 2026');
+  assert.equal(period([['2026-01-31', 1], ['2026-02-28', 2]]), 'Feb 2026');
+  assert.equal(period([['2026-12-18', 1], ['2026-12-23', 2]]), 'Dec 23, 2026');
+  assert.equal(period([['2026-12-23', 2]]), 'Dec 23, 2026');
 });
 
 for (const [size, width, height] of [['phone', 390, 844], ['desktop', 1280, 800]]) {

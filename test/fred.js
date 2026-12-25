@@ -27,7 +27,9 @@ export function rows(series, { observation_start: start, units = 'lin', frequenc
     const now = sample(series, at);
     const value = units === 'pc1' ? (now / before(12) - 1) * 100 : units === 'chg' ? now - before(step) : now;
     const closed = daily && [0, 6].includes(at.getUTCDay());
-    list.push({ date: at.toISOString().slice(0, 10), value: closed ? '.' : value.toFixed(4) });
+    const year = at.getUTCFullYear();
+    const recession = year === 2020 || year === 2008 ? '1' : '0'; // USREC is 1 in each month of a recession.
+    list.push({ date: at.toISOString().slice(0, 10), value: series === 'USREC' ? recession : closed ? '.' : value.toFixed(4) });
   }
   return list;
 }

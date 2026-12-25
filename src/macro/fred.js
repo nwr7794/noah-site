@@ -3,6 +3,10 @@ import { RANGES } from './catalog.js';
 
 const DAY = 86400000;
 const iso = (time) => new Date(time).toISOString().slice(0, 10);
+const startFor = (range) => {
+  const years = RANGES.find(([name]) => name === range)[2];
+  return years === 100 ? Date.UTC(1960, 0, 1) : Date.now() - years * 365.25 * DAY;
+};
 
 export class Unavailable extends Error {}
 
@@ -54,7 +58,34 @@ async function readLine(env, line, start, long) {
 
 // [{name, points: [['2026-11-01', 3.1], ...]}], oldest first.
 export function read(env, chart, range) {
+  const start = startFor(range);
   const years = RANGES.find(([name]) => name === range)[2];
-  const start = years === 100 ? Date.UTC(1960, 0, 1) : Date.now() - years * 365.25 * DAY;
   return Promise.all(chart.lines.map((line) => readLine(env, line, start, years === 100)));
+}
+
+// A missing recession overlay should not take down otherwise useful charts.
+export async function recessions(env, range) {
+  try {
+    const observationsForRange = await observations(env, 'USREC', { observation_start: iso(startFor(range)) });
+    const spans = [];
+    let first = null, last = null;
+    const monthAfter = (date) => {
+      const month = new Date(date + 'T00:00:00Z');
+      month.setUTCMonth(month.getUTCMonth() + 1);
+      return iso(month);
+    };
+    for (const [date, value] of observationsForRange) {
+      if (value === 1) {
+        first ??= date;
+        last = date;
+      } else if (first) {
+        spans.push([first, monthAfter(last)]);
+        first = last = null;
+      }
+    }
+    if (first) spans.push([first, monthAfter(last)]);
+    return spans;
+  } catch {
+    return [];
+  }
 }

@@ -39,6 +39,10 @@ blockquote{margin:24px 0;padding-left:18px;border-left:2px solid var(--line);col
 pre{overflow-x:auto}
 table{display:block;overflow-x:auto;border-collapse:collapse}
 th,td{padding:8px 16px 8px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.values-table{display:table;width:100%;table-layout:fixed;font-variant-numeric:tabular-nums}
+.values-table th:not(:first-child),.values-table td:not(:first-child){text-align:right}
+.values-table th,.values-table td{padding-right:8px}
+.values-table td{white-space:nowrap}
 .search{display:flex;gap:10px;margin:20px 0}
 .search input{flex:1;min-width:0;min-height:44px;padding:0 12px;font:inherit;color:var(--ink);background:none;border:1px solid var(--line);border-radius:8px}
 .found{list-style:none;margin:0;padding:0}

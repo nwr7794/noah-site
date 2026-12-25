@@ -6,6 +6,16 @@ export const COLORS = ['#1a6fa8', '#c4622d']; // Tested for color blindness on t
 const SIZES = { small: { width: 360, height: 220, font: 12 }, wide: { width: 812, height: 380, font: 14 } };
 
 const comma = (value, digits) => value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+export function period(points, date = points.at(-1)[0]) {
+  const gap = points.length > 1 ? (Date.parse(points.at(-1)[0]) - Date.parse(points.at(-2)[0])) / 86400000 : 0;
+  if (gap >= 80) {
+    const at = new Date(date + 'T00:00:00Z');
+    return `Q${Math.floor(at.getUTCMonth() / 3) + 1} ${at.getUTCFullYear()}`;
+  }
+  if (gap >= 27) return day(date, { month: 'short', year: 'numeric' });
+  return day(date, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 export function format(value, unit) {
   const digits = unit === '%' || unit === 'points' ? 2 : unit === 'index' && Math.abs(value) < 1000 ? 1 : 0;
   const text = comma(Math.abs(value), digits);
@@ -63,7 +73,7 @@ const wrap = ({ width, height, font }, label, body) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${escape(label)}" ` +
   `font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="${font}">${body}</svg>`;
 
-export function draw(chart, lines, sizeName = 'small') {
+export function draw(chart, lines, sizeName = 'small', recessions = []) {
   const size = SIZES[sizeName];
   const { width, height, font } = size;
   const values = lines.flatMap((line) => line.points.map((point) => point[1]));
@@ -77,6 +87,12 @@ export function draw(chart, lines, sizeName = 'small') {
   const y = (value) => box.bottom - (value - steps[0]) / (steps.at(-1) - steps[0]) * (box.bottom - box.top);
 
   let body = '';
+  for (const [start, end] of recessions) {
+    const left = Math.max(box.left, x(start));
+    const right = Math.min(box.right, x(end));
+    if (right <= box.left || left >= box.right || right <= left) continue;
+    body += `<rect class="recession" x="${left.toFixed(1)}" y="${box.top}" width="${(right - left).toFixed(1)}" height="${box.bottom - box.top}" fill="#efe6d8"/>`;
+  }
   steps.forEach((step, at) => {
     body += `<path d="M${box.left} ${y(step).toFixed(1)}H${box.right.toFixed(1)}" stroke="${GRID}"/><text x="${width}" y="${(y(step) + font * 0.35).toFixed(1)}" text-anchor="end" fill="${SOFT}">${labels[at]}</text>`;
   });
