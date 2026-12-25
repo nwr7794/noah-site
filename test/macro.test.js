@@ -43,6 +43,16 @@ test('every chart in the catalog draws at each range', async () => {
   }
 });
 
+test('charts shade recessions and still draw when USREC fails', async () => {
+  const get = async () => site.get('/macro/unemployment.svg?range=max', site.owner);
+  const svg = await (await get()).text();
+  assert.equal((svg.match(/<rect class="recession"/g) || []).length, 2);
+  fred.answer = (query) => query.series_id === 'USREC' ? [500, {}] : normal(query);
+  const reply = await get();
+  assert.equal(reply.status, 200);
+  assert.doesNotMatch(await reply.text(), /<rect class="recession"/);
+});
+
 test('totals, averages and ratios are right', async () => {
   const answers = { MTSDS133FMS: recent(Array(30).fill(-150000)), GDP: recent([20000, ...Array(29).fill(30000)]), PAYEMS: recent([...Array(27).fill(10), 100, 200, 330]) };
   fred.answer = ({ series_id: id }) => [200, { observations: answers[id] }];
