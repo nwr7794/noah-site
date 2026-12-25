@@ -1,6 +1,6 @@
 // The public blog: the list, one post, and its images. Private posts look exactly like missing ones.
 import { missing, page } from './html.js';
-import { day, escape, longDay } from './text.js';
+import { day, escape, longDay, summary } from './text.js';
 
 export async function list(env, owner) {
   const { results } = await env.DB.prepare('SELECT slug, title, date FROM posts WHERE public = 1 ORDER BY date DESC, id DESC').all();
@@ -20,7 +20,7 @@ export async function show(env, slug, owner) {
   if (!post) return missing(owner);
   const mark = post.public ? '' : ' · Private';
   const body = `<h1>${escape(post.title)}</h1><time datetime="${post.date}">${longDay(post.date)}${mark}</time>\n<article>${post.html}</article>`;
-  return page({ title: post.title, owner, body });
+  return page({ title: post.title, path: '/' + slug, description: summary(post.html), type: 'article', noindex: !post.public, owner, body });
 }
 
 // WordPress used /2024/12/29/slug/. Those links must keep working, but must not reveal a private post.

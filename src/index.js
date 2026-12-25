@@ -41,8 +41,8 @@ async function route(request, env) {
     return new Response(null, { status: 301, headers: { Location: '/feed.xml' } });
   }
   if (pathname === '/') return list(env, owner);
-  if (pathname === '/about') return page({ title: 'About', path: '/about', owner, body: about });
-  if (pathname === '/projects') return page({ title: 'Projects', path: '/projects', owner, body: projects });
+  if (pathname === '/about') return page({ title: 'About', path: pathname, owner, body: about });
+  if (pathname === '/projects') return page({ title: 'Projects', path: pathname, owner, body: projects });
   let match;
   if ((match = /^\/images\/([\w.-]+)$/.exec(pathname))) return image(env, match[1], owner);
   if ((match = /^\/\d{4}\/\d{2}\/\d{2}\/([\w-]+)\/?$/.exec(pathname))) return oldLink(env, match[1], owner);

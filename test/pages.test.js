@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright';
+import { escape, summary } from '../src/text.js';
 import { start } from './site.js';
 
 const PAGES = { home: '/', post: '/older', about: '/about', projects: '/projects', missing: '/nothing-here', admin: '/admin' };
@@ -20,6 +21,38 @@ test('posts are listed newest first, by year, with no previews', async () => {
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.ok(!order.includes(-1));
   assert.ok(!html.includes('Hello'));
+});
+
+test('public pages have sharing metadata and private or missing pages are noindex', async () => {
+  for (const [path, title] of [['/', 'Robbie.life'], ['/about', 'About'], ['/projects', 'Projects']]) {
+    const html = await (await site.get(path)).text();
+    assert.ok(html.includes(`<link rel="canonical" href="https://robbie.life${path}">`), path);
+    assert.ok(html.includes(`<meta property="og:title" content="${escape(title)}">`), path);
+    assert.ok(html.includes('<meta property="og:site_name" content="Robbie.life">'), path);
+    assert.ok(html.includes('<meta name="description" content="Noah&#39;s blog, projects and notes.">'), path);
+    assert.ok(html.includes('<meta property="og:type" content="website">'), path);
+  }
+
+  const post = await (await site.get('/newest')).text();
+  const title = post.match(/<h1>(.*?)<\/h1>/)[1];
+  const article = post.match(/<article>([\s\S]*?)<\/article>/)[1];
+  assert.ok(post.includes('<link rel="canonical" href="https://robbie.life/newest">'));
+  assert.ok(post.includes(`<meta property="og:title" content="${title}">`));
+  assert.ok(post.includes(`<meta name="description" content="${escape(summary(article))}">`));
+  assert.ok(post.includes('<meta property="og:type" content="article">'));
+
+  assert.equal(summary('<p>A &amp; B</p><p>C</p>'), 'A & B C');
+  const long = summary('<p>' + 'word '.repeat(80) + '</p>');
+  assert.ok(long.length <= 156 && long.endsWith('word…'));
+
+  for (const reply of [
+    await site.get('/nothing-here'), await site.get('/admin'),
+    await site.get('/admin', site.owner), await site.get('/secret', site.owner),
+  ]) {
+    const html = await reply.text();
+    assert.ok(html.includes('<meta name="robots" content="noindex">'));
+    assert.doesNotMatch(html, /canonical|og:|name="description"/);
+  }
 });
 
 test('an old WordPress link leads to the post', async () => {
