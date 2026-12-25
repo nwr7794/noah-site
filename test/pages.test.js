@@ -109,3 +109,57 @@ test('the owner can flip a switch', async () => {
   assert.equal((await site.get('/secret')).status, 200);
   await context.close();
 });
+
+test('the owner can make a year private with two taps, without touching other years', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const [name, value] = site.cookie.split('=');
+  await context.addCookies([{ name, value, url: site.origin.replace('http:', 'https:'), secure: true }]);
+  const page = await context.newPage();
+  let saves = 0;
+  page.on('request', (request) => { if (request.method() === 'POST' && request.url().startsWith(site.origin + '/admin/visibility')) saves++; });
+  await page.goto(site.origin + '/admin');
+  const shown = page.locator('.admin li:not([hidden])');
+  const makePublic = page.locator('[data-make=public]');
+  const makePrivate = page.locator('[data-make=private]');
+  assert.equal(await shown.count(), 3); // No date picked: every post is listed.
+  assert.equal(await makePublic.textContent(), 'Make public');
+  assert.equal(await makePrivate.textContent(), 'Make private');
+  assert.ok(await makePublic.isDisabled() && await makePrivate.isDisabled());
+  await page.getByLabel('From').fill('2025-01-01');
+  await page.getByLabel('To').fill('2025-12-31');
+  assert.equal(await shown.count(), 1); // Only the range, hidden in the browser.
+  assert.equal(await shown.getByRole('link').textContent(), 'Secret thoughts');
+  assert.equal(saves, 0);
+  assert.equal(await makePublic.textContent(), 'Make 0 public');
+  assert.ok(await makePublic.isDisabled());
+  assert.equal(await makePrivate.textContent(), 'Make 1 private');
+  await makePrivate.click(); // One tap only asks again.
+  assert.equal(await makePrivate.textContent(), 'Tap again to confirm');
+  assert.equal((await site.get('/secret')).status, 200);
+  await page.waitForTimeout(4100); // The ask gives up after four seconds.
+  assert.equal(await makePrivate.textContent(), 'Make 1 private');
+  await makePrivate.click();
+  await makePrivate.click();
+  await page.getByText('2 of 3 are public').waitFor();
+  await page.getByText('1 post is now private').waitFor();
+  assert.equal(saves, 1);
+  assert.equal((await site.get('/secret')).status, 404);
+  assert.equal((await site.get('/newest')).status, 200); // 2026 is outside the range.
+  assert.equal(await makePrivate.textContent(), 'Make 0 private');
+  assert.ok(await makePrivate.isDisabled());
+  assert.equal(await makePublic.textContent(), 'Make 1 public');
+  await context.route('**/admin/visibility/range', (route) => route.abort()); // A failed save moves nothing.
+  await makePublic.click();
+  await makePublic.click();
+  await page.getByText('That did not save. Try again.').waitFor();
+  assert.equal((await site.get('/secret')).status, 404);
+  assert.equal(await makePublic.textContent(), 'Make 1 public');
+  assert.ok(await makePublic.isEnabled());
+  await context.unroute('**/admin/visibility/range');
+  await page.getByLabel('From').fill('');
+  await page.getByLabel('To').fill('');
+  assert.equal(await shown.count(), 3); // Clearing the dates shows every post again.
+  assert.equal(await makePublic.textContent(), 'Make public');
+  assert.ok(await makePublic.isDisabled() && await makePrivate.isDisabled());
+  await context.close();
+});

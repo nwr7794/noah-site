@@ -1,5 +1,10 @@
 // Runs in the owner's browser. Each switch saves at once and flips back if the save fails.
 const status = document.querySelector('#status');
+const count = document.querySelector('#count');
+const from = document.querySelector('#from');
+const to = document.querySelector('#to');
+const rows = [...document.querySelectorAll('.admin li')].map((row) => ({ row, flip: row.querySelector('input') }));
+const buttons = [...document.querySelectorAll('[data-make]')];
 
 async function send(path, data) {
   const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
@@ -7,16 +12,66 @@ async function send(path, data) {
   return response.json();
 }
 
+// While a date is picked, the list shows only that range and each button says how many posts it would move.
+let askAgain = null;
+let askTimer = 0;
+
+function refresh() {
+  clearTimeout(askTimer);
+  askAgain = null;
+  const picking = !!(from.value || to.value);
+  const shown = rows.filter(({ row, flip }) => {
+    const inside = (!from.value || row.dataset.date >= from.value) && (!to.value || row.dataset.date <= to.value);
+    row.hidden = picking && !inside;
+    return inside;
+  });
+  for (const button of buttons) {
+    const make = button.dataset.make === 'public';
+    const would = shown.filter(({ flip }) => flip.checked !== make).length;
+    button.textContent = picking ? `Make ${would} ${button.dataset.make}` : `Make ${button.dataset.make}`;
+    button.disabled = !picking || would === 0;
+  }
+}
+
+async function press(button) {
+  if (askAgain !== button) {
+    if (askAgain) refresh();
+    askAgain = button;
+    button.textContent = 'Tap again to confirm';
+    askTimer = setTimeout(refresh, 4000);
+    return;
+  }
+  clearTimeout(askTimer);
+  askAgain = null;
+  const make = button.dataset.make === 'public';
+  const moving = rows.filter(({ row }) => !row.hidden);
+  button.disabled = true;
+  try {
+    const { changed, shown, total } = await send('/admin/visibility/range', { from: from.value, to: to.value, public: make });
+    for (const { flip } of moving) flip.checked = make;
+    count.textContent = `${shown} of ${total} are public`;
+    status.textContent = `${changed} ${changed === 1 ? 'post is' : 'posts are'} now ${button.dataset.make}`;
+  } catch {
+    status.textContent = 'That did not save. Try again.';
+  }
+  refresh();
+}
+
+for (const button of buttons) button.addEventListener('click', () => press(button));
+for (const input of [from, to]) input.addEventListener('input', refresh);
+refresh();
+
 document.addEventListener('change', async ({ target }) => {
   if (!target.dataset.post) return;
   target.disabled = true;
   try {
     const { shown, total } = await send('/admin/visibility', { id: Number(target.dataset.post), public: target.checked });
-    document.querySelector('#count').textContent = `${shown} of ${total} are public`;
+    count.textContent = `${shown} of ${total} are public`;
     status.textContent = '';
   } catch {
     target.checked = !target.checked;
     status.textContent = 'That did not save. Try again.';
   }
+  refresh();
   target.disabled = false;
 });

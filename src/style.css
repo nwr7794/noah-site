@@ -31,6 +31,11 @@ blockquote{margin:24px 0;padding-left:18px;border-left:2px solid var(--line);col
 pre{overflow-x:auto}
 .admin{margin-bottom:32px}
 .admin li{align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.admin li[hidden]{display:none}
+.range{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px}
+.range label{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--soft)}
+.range input{font:inherit;font-size:15px;color:var(--ink);background:none;border:1px solid var(--line);border-radius:8px;padding:0 10px;width:150px;min-height:44px}
+.range button{min-height:44px}
 input[role=switch]{appearance:none;flex:none;width:44px;height:26px;margin:0;border-radius:13px;background:#cfc7ba;position:relative;cursor:pointer}
 input[role=switch]::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff}
 input[role=switch]:checked{background:var(--on)}
