@@ -633,6 +633,7 @@ def backup():
                 # Codex answers only a connected account, so Brain asks with Noah's key. The key stays there.
                 reply = brain("ask", {"pull": pull["number"]})
                 print(f"Asked Codex about {', '.join(f'#{t['number']}' for t in late)}: {reply}")
+                time.sleep(30)  # Codex marks its review as running first, so the next run in the queue does not ask again.
     if accepted:  # Closing an issue from here starts nothing by itself.
         github("actions/workflows/worker.yml/dispatches", {"ref": "main"})
 
