@@ -1,7 +1,6 @@
-// npm run dev: the site on http://localhost:8787 with made-up posts and made-up economic data, already signed in as the owner through the printed link.
+// npm run dev: the site on http://localhost:8787 with made-up posts, already signed in as the owner through the printed link.
 // Enough posts, long titles and mixed content to judge the real layout. One in three is public.
 import { sign } from '../src/auth.js';
-import { fakeFred } from '../test/fred.js';
 import { env, start } from '../test/site.js';
 
 const TITLES = ['Notes on running', 'Rain', 'Book review: a sample', 'Thoughts & plans <draft>',
@@ -14,5 +13,5 @@ const posts = Array.from({ length: 150 }, (_, i) => {
   return [i + 1, `sample-${i + 1}`, `${TITLES[i % TITLES.length]} ${i + 1}`, date, html, i % 3 ? 0 : 1];
 });
 
-const site = await start({ port: 8787, posts, fred: (await fakeFred()).origin });
+const site = await start({ port: 8787, posts });
 console.log(`${site.origin}\nOwner: ${site.origin}/admin/enter?ticket=${await sign(env, 'login', 86400)}`);

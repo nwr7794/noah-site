@@ -6,20 +6,9 @@ Newest first. Add a dated line when Noah decides something or a choice would sur
 
 Keep writing in Notion. D1 triggers save public versions from both publishing and the admin switch. This keeps the history private and avoids a second storage service. No editor, restore button or change to approval.
 
-## 2026-12-25 · Macro dashboard
+## 2026-12-26 · Macro dashboard moved out
 
-From Noah:
-
-- Revive the macro dashboard, on this site. It helps Noah steer savings across asset classes with a 1 to 3 year view. Inflation, growth, interest rates and the US government's finances matter most. It must be very good on a phone.
-- Use FRED with a free key. It is for personal use.
-
-Choices:
-
-- **Private, with no public switch.** [FRED's terms](https://fred.stlouisfed.org/legal/terms/) limit what a website may show, and some series belong to others. A public version needs other sources. The Treasury, BEA and New York Fed serve most of the same numbers without a key.
-- **Read live, store nothing.** The same terms do not allow storing the data. So there is no table, no cache and no daily job, and each view shows the newest values.
-- **Each chart is an SVG file from the Worker.** The page appears at once, each chart loads on its own, one failure leaves the rest, and no script is needed.
-- **The list of charts is a file.** An assistant adds a chart from one sentence. The previous attempt tried chat, alerts and movable cards at once, showed made-up numbers without a key, and was never used. Add those only when Noah misses them.
-- **At most two lines and one scale in a chart**, so that it stays readable on a phone.
+Noah: it must live in its own place, not as a tab here. It was a private page on this site for one day.
 
 ## 2026-12-25 · Shared workers
 

@@ -2,8 +2,6 @@
 // Brain hands over the Cloudflare token after it checks GitHub's signature, so this repository stores no key.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
-import { sign } from '../src/auth.js';
-import { GROUPS } from '../src/macro/catalog.js';
 
 const BRAIN = 'https://nwr7794--brain-connections.us-east.modal.run/deploy/key';
 const NAME = 'robbie-life';
@@ -12,9 +10,9 @@ const { ACTIONS_ID_TOKEN_REQUEST_URL: url, ACTIONS_ID_TOKEN_REQUEST_TOKEN: secre
 const signed = await (await fetch(url + '&audience=brain-workers', { headers: { Authorization: 'Bearer ' + secret } })).json();
 const brain = await fetch(BRAIN, { method: 'POST', headers: { Authorization: 'Bearer ' + signed.value } });
 if (!brain.ok) throw new Error(`Brain answered ${brain.status}`);
-const { key, site_key: siteKey, fred_key: fredKey, missing } = await brain.json();
+const { key, site_key: siteKey, missing } = await brain.json();
 if (missing) throw new Error(`${missing} is not on the Connections page yet`);
-for (const value of [key, siteKey, fredKey].filter(Boolean)) console.log('::add-mask::' + value);
+for (const value of [key, siteKey]) console.log('::add-mask::' + value);
 
 async function cloudflare(path, method = 'GET', body) {
   const reply = await fetch('https://api.cloudflare.com/client/v4' + path, {
@@ -47,7 +45,6 @@ function wrangler(args, input) {
 wrangler(['d1', 'migrations', 'apply', 'DB', '--remote']);
 wrangler(['deploy']);
 wrangler(['secret', 'put', 'SITE_KEY'], siteKey);
-if (fredKey) wrangler(['secret', 'put', 'FRED_API_KEY'], fredKey);
 
 const site = `https://${NAME}.${address.subdomain}.workers.dev`;
 for (let tries = 1; ; tries++) {
@@ -63,24 +60,4 @@ for (let tries = 1; ; tries++) {
 }
 console.log('Live at ' + site);
 
-// Ask the live site for every macro chart. FRED can be down or drop a series, so a failure is a warning, not a failed release.
-if (!fredKey) console.log('::warning::FRED_API_KEY is not on the Connections page, so the macro charts are empty');
-else {
-  const headers = { Cookie: '__Host-owner=' + (await sign({ SITE_KEY: siteKey }, 'session', 600)) };
-  const OPEN = ['Inflation', 'Rates', 'US government']; // Public domain numbers, so they may appear in this public log.
-  for (const { name, charts } of GROUPS) {
-    for (const { id } of charts) {
-      for (const range of ['1y', 'max']) {
-        let reply, label;
-        for (let tries = 1; tries <= 4; tries++) { // A new key takes a moment to reach every server.
-          reply = await fetch(`${site}/macro/${id}.svg?range=${range}`, { headers });
-          label = /aria-label="([^"]*)"/.exec(await reply.text())?.[1];
-          if (reply.ok) break;
-          await new Promise((resolve) => setTimeout(resolve, 5000));
-        }
-        console.log(reply.ok ? `${id} ${range} ok ${OPEN.includes(name) ? label : ''}` : `::warning::${id} ${range}: ${label || reply.status}`);
-      }
-    }
-  }
-}
 appendFileSync(GITHUB_ENV, `SITE=${site}\nSITE_KEY=${siteKey}\n`);
