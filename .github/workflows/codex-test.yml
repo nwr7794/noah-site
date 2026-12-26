@@ -1,0 +1,21 @@
+# Temporary. Tests whether Codex answers a comment from GitHub Actions. Never merge.
+name: Codex test
+on:
+  push:
+    branches: [claude/project-thread-eo3391]
+permissions:
+  pull-requests: write
+  issues: write
+jobs:
+  ask:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 20); do
+            n=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=nwr7794:$GITHUB_REF_NAME" --jq '.[0].number // empty')
+            [ -n "$n" ] && break; sleep 5
+          done
+          gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body='@codex review'
