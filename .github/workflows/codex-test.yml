@@ -6,6 +6,7 @@ on:
 permissions:
   pull-requests: write
   issues: write
+  contents: write
 jobs:
   ask:
     runs-on: ubuntu-24.04
@@ -19,4 +20,6 @@ jobs:
             [ -n "$n" ] && break; sleep 5
           done
           id=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq .node_id)
-          gh api graphql -f id="$id" -f query='mutation($id:ID!){convertPullRequestToDraft(input:{pullRequestId:$id}){pullRequest{isDraft}}}'
+          for m in convertPullRequestToDraft markPullRequestReadyForReview; do
+            gh api graphql -f id="$id" -f query="mutation(\$id:ID!){$m(input:{pullRequestId:\$id}){pullRequest{isDraft}}}"
+          done
