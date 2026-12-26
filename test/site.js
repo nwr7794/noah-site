@@ -26,7 +26,8 @@ export async function start({ port = 0, posts = POSTS, persist = false, fred } =
   const db = await worker.getD1Database('DB');
   for (const name of readdirSync(new URL('migrations/', root)).sort()) {
     const sql = readFileSync(new URL('migrations/' + name, root), 'utf8').replace(/--.*$/gm, '');
-    await db.batch(sql.split(';').filter((part) => part.trim()).map((part) => db.prepare(part)));
+    // Keep the final statement inside each trigger together with its END.
+    await db.batch(sql.split(/;(?!\s*END\b)/i).filter((part) => part.trim()).map((part) => db.prepare(part)));
   }
   const add = db.prepare('INSERT INTO posts (id, slug, title, date, html, public, source) VALUES (?, ?, ?, ?, ?, ?, ?)');
   await db.batch(posts.map((post) => add.bind(...post, 'test:' + post[0])));

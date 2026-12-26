@@ -2,6 +2,10 @@
 
 Newest first. Add a dated line when Noah decides something or a choice would surprise the next person.
 
+## 2026-12-26 · Published text history
+
+Keep writing in Notion. D1 triggers save public versions from both publishing and the admin switch. This keeps the history private and avoids a second storage service. No editor, restore button or change to approval.
+
 ## 2026-12-25 · Macro dashboard
 
 From Noah:

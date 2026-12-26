@@ -81,3 +81,24 @@ test('WordPress markup becomes plain HTML with local links and images', () => {
   assert.equal(images[0].url, 'https://noahroberts351679784.wordpress.com/wp-content/uploads/a.jpeg');
   assert.equal(html, `<p>See <a href="/can-the-fed">this</a></p><figure><img src="/images/${images[0].name}" alt="A &amp; B" loading="lazy"></figure>`);
 });
+
+test('history keeps published text once per change, including a return to older text', async () => {
+  const page = { ...draft, source: 'notion:versions', title: 'Versions', html: '<p>First</p>' };
+  const { id } = await (await site.post('/api/posts', page, headers)).json();
+  const versions = async () => (await site.db.prepare(
+    'SELECT html FROM post_versions WHERE post = ? ORDER BY id').bind(id).all()).results.map(row => row.html);
+  assert.deepEqual(await versions(), []);
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await site.post('/api/publish', { source: page.source }, headers)).status, 200);
+  }
+  assert.deepEqual(await versions(), [page.html]);
+  const second = '<p>Second</p>';
+  assert.equal((await site.post('/api/posts', { ...page, html: second, update: true }, headers)).status, 200);
+  await site.post('/admin/visibility', { ids: [id], public: false }, site.owner);
+  await site.post('/api/posts', { ...page, update: 'private' }, headers);
+  assert.deepEqual(await versions(), [page.html, second]);
+  assert.equal((await site.get('/versions')).status, 404);
+  await site.post('/admin/visibility', { ids: [id], public: true }, site.owner);
+  assert.deepEqual(await versions(), [page.html, second, page.html]);
+  assert.equal(await site.db.prepare('SELECT count(*) AS n FROM post_versions WHERE post = 1').first('n'), 1);
+});

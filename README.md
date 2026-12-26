@@ -33,6 +33,16 @@ One Cloudflare Worker builds each page as plain HTML from one D1 database. Reade
 
 **Posts are never in this repository**, because it is public and some posts are private. They live only in the database.
 
+## Published text history
+
+D1 saves the current public posts once during migration. It then saves each distinct change to the public title, date, slug or rendered HTML in the same transaction as the post. Private drafts and unchanged republishes add nothing. Images are not copied. The site has no route to read history.
+
+For an owner lookup, bind the post ID in this D1 query. The highest ID is the latest version. The saved time is UTC and the first snapshot of an existing post dates from migration.
+
+```sql
+SELECT id, saved, slug, title, date, html FROM post_versions WHERE post = ? ORDER BY id DESC;
+```
+
 ## Work on it
 
 Needs Node 22.
