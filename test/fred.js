@@ -27,6 +27,7 @@ export function rows(series, { observation_start: start, units = 'lin', frequenc
     const now = sample(series, at);
     const value = units === 'pc1' ? (now / before(12) - 1) * 100 : units === 'chg' ? now - before(step) : now;
     const closed = daily && [0, 6].includes(at.getUTCDay());
+    if (frequency === 'm' && at.toISOString().slice(0, 7) === new Date().toISOString().slice(0, 7)) break; // FRED leaves out a month that is not over.
     const year = at.getUTCFullYear();
     const recession = year === 2020 || year === 2008 ? '1' : '0'; // USREC is 1 in each month of a recession.
     list.push({ date: at.toISOString().slice(0, 10), value: series === 'USREC' ? recession : closed ? '.' : value.toFixed(4) });

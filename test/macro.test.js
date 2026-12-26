@@ -61,6 +61,14 @@ test('totals, averages and ratios are right', async () => {
   assert.match(await (await site.get('/macro/payrolls?range=1y', site.owner)).text(), /3-month average: <strong>210K<\/strong>/);
 });
 
+test('all years end with the newest value, not with last month', async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  fred.answer = (query) => [200, { observations: query.frequency === 'm' ? recent([4, 5, 6]).slice(0, 2) : [{ date: today, value: '7' }] }];
+  const html = await (await site.get('/macro/fed-funds?range=max', site.owner)).text();
+  assert.match(html, /Fed funds: <strong>7\.00%<\/strong>/);
+  assert.match(html, /<td>7\.00%<\/td><\/tr><tr><td>[^<]*<\/td><td>5\.00%/);
+});
+
 test('a missing day is skipped, never drawn as zero', async () => {
   const rows = recent([4, 4.1, 4.2]);
   rows.push({ date: new Date().toISOString().slice(0, 10), value: '.' });

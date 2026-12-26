@@ -71,8 +71,13 @@ else {
   for (const { name, charts } of GROUPS) {
     for (const { id } of charts) {
       for (const range of ['1y', 'max']) {
-        const reply = await fetch(`${site}/macro/${id}.svg?range=${range}`, { headers });
-        const label = /aria-label="([^"]*)"/.exec(await reply.text())?.[1];
+        let reply, label;
+        for (let tries = 1; tries <= 4; tries++) { // A new key takes a moment to reach every server.
+          reply = await fetch(`${site}/macro/${id}.svg?range=${range}`, { headers });
+          label = /aria-label="([^"]*)"/.exec(await reply.text())?.[1];
+          if (reply.ok) break;
+          await new Promise((resolve) => setTimeout(resolve, 5000));
+        }
         console.log(reply.ok ? `${id} ${range} ok ${OPEN.includes(name) ? label : ''}` : `::warning::${id} ${range}: ${label || reply.status}`);
       }
     }

@@ -42,12 +42,17 @@ async function readLine(env, line, start, long) {
   const window = line.sum || line.average || 1;
   // Windows and ratios need earlier values, so ask for more and cut it off at the end.
   const query = { observation_start: iso(Math.max(start - (window > 1 || line.over ? 500 * DAY : 0), Date.UTC(1950, 0, 1))), units: line.units || 'lin' };
-  if (line.daily && long) Object.assign(query, { frequency: 'm', aggregation_method: 'eop' });
-  const [own, other] = await Promise.all([
+  const monthly = line.daily && long;
+  if (monthly) Object.assign(query, { frequency: 'm', aggregation_method: 'eop' });
+  const [own, other, newest] = await Promise.all([
     observations(env, line.series, query),
     line.over && observations(env, line.over, { observation_start: query.observation_start }),
+    monthly && observations(env, line.series, { observation_start: iso(Date.now() - 45 * DAY) }),
   ]);
   let points = own;
+  // FRED gives a month only once it is over, so add today's value for the current one.
+  const last = newest && newest.at(-1);
+  if (last) points = [...points.filter(([date]) => date.slice(0, 7) < last[0].slice(0, 7)), last];
   if (window > 1) points = windowed(points, window, (values) => (line.sum ? total(values) : total(values) / window));
   if (other) points = divide(points, other);
   if (line.scale) points = points.map(([date, value]) => [date, value * line.scale]);
