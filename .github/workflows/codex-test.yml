@@ -5,7 +5,6 @@ on:
     branches: [claude/project-thread-eo3391]
 permissions:
   pull-requests: write
-  contents: write
   issues: write
 jobs:
   ask:
@@ -20,4 +19,4 @@ jobs:
             [ -n "$n" ] && break; sleep 5
           done
           id=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq .node_id)
-          gh api graphql -f id="$id" -f query='mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}'
+          gh api graphql -f id="$id" -f query='mutation($id:ID!){convertPullRequestToDraft(input:{pullRequestId:$id}){pullRequest{isDraft}}}'
