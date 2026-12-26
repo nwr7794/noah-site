@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', '.github/worker/**', '.github/workflows/worker.yml']
+    paths-ignore: ['**.md', '.github/worker/**', '.github/workflows/worker*.yml']
   workflow_dispatch:
     inputs:
       import:

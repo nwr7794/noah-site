@@ -3,6 +3,7 @@
 pick      choose up to three ready issues
 work      run the model and the checks, with read access only
 publish   push the result for review, or move the task up a level, then report to Mission Control
+backup    let Codex accept easy tasks that wait too long for Claude
 """
 from datetime import datetime
 import json
@@ -24,6 +25,8 @@ UP = {"easy": "medium", "medium": "hard"}  # Claude or Codex does hard tasks.
 TRIES = 2  # The first try, then one repair with the check output.
 REFUSALS = 5  # Errors in a row from the model provider, about a minute.
 AGENT_MINUTES, CHECK_MINUTES = 20, 15
+LATE = 5 * 60  # Seconds before a review is late and Codex steps in.
+CODEX = "chatgpt-codex-connector[bot]"  # Only this GitHub app can use the name.
 PROTECTED = [".github", "check.sh", "AGENTS.md", "CLAUDE.md"]  # A worker cannot change its own rules.
 OUT = Path("out")
 TREE = Path("tree")
@@ -67,6 +70,10 @@ def brain(action, body):
     identity = send(f"{os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']}&audience={AUDIENCE}",
                     os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"])["value"]
     return send(BRAIN + action, identity, body)
+
+
+def age(when):
+    return time.time() - datetime.fromisoformat(when).timestamp()
 
 
 def labels(issue):
@@ -118,14 +125,19 @@ def for_claude(tasks):
     review = [t["number"] for t in in_review(tasks)]
     build = [t["number"] for t in tasks if t["state"] == "open" and "worker:hard" in labels(t)
              and "needs-noah" not in labels(t) and unblocked(t)]
+    unread = [t["number"] for t in tasks if "worker:codex" in labels(t)]  # Accepted by Codex only.
     return " ".join(f"{verb} {', '.join(f'#{n}' for n in numbers)}."
-                    for verb, numbers in (("Review", review), ("Build", build)) if numbers)
+                    for verb, numbers in (("Review", review), ("Build", build), ("Read", unread)) if numbers)
+
+
+def pulls(number):
+    """The open pull request of a project."""
+    return github(f"pulls?state=open&head={REPO.split('/')[0]}:project/{number}")
 
 
 def wake(number, message):
     """Mark the project's pull request. That wakes the Claude session that watches it, and sends no email."""
-    owner, branch = REPO.split("/")[0], f"project/{number}"
-    for pull in github(f"pulls?state=open&head={owner}:{branch}"):
+    for pull in pulls(number):
         github(f"statuses/{pull['head']['sha']}", dict(
             state="failure", context="Claude review", description=message[:140],
             target_url=f"https://github.com/{REPO}/issues/{number}"))
@@ -143,9 +155,9 @@ def snapshot():
     found, decisions = [], {}
     for parent, tasks in projects():
         number = parent["number"]
-        pulls = github(f"pulls?state=open&head={REPO.split('/')[0]}:project/{number}")
-        watch = ("missing" if not pulls else "confirmed" if any(
-            "<!-- review-subscribed -->" in (pr.get("body") or "") for pr in pulls) else "unknown")
+        found_pulls = pulls(number)
+        watch = ("missing" if not found_pulls else "confirmed" if any(
+            "<!-- review-subscribed -->" in (pr.get("body") or "") for pr in found_pulls) else "unknown")
         for t in tasks:
             if t["state"] == "open" or t.get("state_reason") == "not_planned":
                 decisions[t["number"]] = "open"
@@ -199,7 +211,7 @@ def batch(issues, limit):
 def pick():
     status = snapshot()
     scheduled = os.getenv("GITHUB_EVENT_NAME") == "schedule"
-    if (scheduled and any(for_claude(tasks) for _, tasks in projects())) or any(p["since"] and time.time() - datetime.fromisoformat(p["since"]).timestamp() >= 300
+    if (scheduled and any(for_claude(tasks) for _, tasks in projects())) or any(p["since"] and age(p["since"]) >= LATE
                         for p in status["projects"]):
         output(remind="yes")
     reply = brain("report", status) or {}
@@ -539,7 +551,7 @@ def publish():
     facts = f"{result['model'] or level} · {cost} · [run]({RUN})"
     if result["outcome"] == "done":
         add_note(number, f"**Built and passed the checks** in {result['commit'][:10]} on `{task['branch']}`. {facts}\n\n"
-                         f"{quiet(result['summary'])}")
+                         f"{quiet(result['summary'])}\n\n<!-- built: {result['commit']} {level} -->")
         move(number, level, "review")
     elif result["outcome"] == "failed":
         add_note(number, f"**Failed as {level}.** Moved to {UP[level]}. {facts}\n\n{quiet(result['summary'])}\n\n"
@@ -561,6 +573,70 @@ def publish():
     output(paused="yes" if result["outcome"] == "paused" else "no")
 
 
+def codex_review(pull):
+    """What Codex says about its latest review. It keeps this in one comment. An unknown format counts as no review."""
+    for comment in reversed(listing(f"issues/{pull['number']}/comments")):
+        found = re.search(r"<!-- codex-review-state:v1 (\{.*\}) -->", comment["body"] or "")
+        if found and comment["user"]["login"] == CODEX:
+            review = json.loads(found[1]).get("code_review") or {}
+            if review.get("status") == "running" and age(comment["updated_at"]) > 30 * 60:
+                return {}  # It stopped without an answer.
+            return review
+    return {}
+
+
+def built(task):
+    """The commit and level that publish recorded. It comes last, after any text from the model."""
+    return (re.findall(r"^<!-- built: ([0-9a-f]{40}) (\w+) -->$", (task["body"] or "").replace("\r", ""), re.M)
+            or [("", "")])[-1]
+
+
+def covers(review, commit):
+    """Codex looked at this commit or a later one, and nothing it ever found is still open."""
+    return (review.get("status") == "completed" and review.get("has_any_findings") is False
+            and review.get("has_unresolved_findings") is False
+            and github(f"compare/{commit}...{review['commit_sha']}")["status"] in ("ahead", "identical"))
+
+
+def accept(task, commit):
+    number = task["number"]
+    add_note(number, f"**Accepted by Codex** at {commit[:10]}, because the review was late. "
+                     "Claude or Codex must still read this change before it goes to `main`.")
+    github(f"issues/{number}/labels", {"labels": ["worker:codex"]})
+    github(f"issues/{number}", dict(state="closed", state_reason="completed"), "PATCH")
+    github(f"issues/{number}/labels/worker:review", method="DELETE")
+
+
+def backup():
+    """Keep a project moving when Claude is away. Codex accepts easy tasks onto the project branch, never onto main."""
+    asking = os.getenv("GITHUB_EVENT_NAME") == "workflow_run"  # Never ask in reply to Codex, or it could loop.
+
+    def waiting(tasks):
+        return [t for t in in_review(tasks) if trusted(t) and built(t)[1] == "easy" and "needs-noah" not in labels(t)]
+
+    if asking:
+        ages = [age(t["updated_at"]) for _, tasks in projects() for t in waiting(tasks)]
+        time.sleep(max(0, LATE - min(ages, default=LATE)) + 1)  # Claude normally answers first.
+    accepted = False
+    for parent, tasks in projects():
+        late = [t for t in waiting(tasks) if age(t["updated_at"]) >= LATE]
+        for pull in pulls(parent["number"]) if late else []:
+            review = codex_review(pull)
+            passed = [t for t in late if covers(review, built(t)[0])]
+            for task in passed:
+                accept(task, review["commit_sha"])
+                print(f"Codex accepted #{task['number']}")
+            if passed:
+                accepted = True
+                wake(parent["number"], for_claude(listing(f"issues/{parent['number']}/sub_issues")))
+            elif asking and review.get("status") != "running" and review.get("commit_sha") != pull["head"]["sha"]:
+                # Codex answers only a connected account, so Brain asks with Noah's key. The key stays there.
+                reply = brain("ask", {"pull": pull["number"]})
+                print(f"Asked Codex about {', '.join(f'#{t['number']}' for t in late)}: {reply}")
+    if accepted:  # Closing an issue from here starts nothing by itself.
+        github("actions/workflows/worker.yml/dispatches", {"ref": "main"})
+
+
 def continue_queue():
     waiting = github("actions/workflows/worker.yml/runs?status=pending&per_page=1")["total_count"]
     if not waiting and next(ready(), None):
@@ -568,4 +644,5 @@ def continue_queue():
 
 
 if __name__ == "__main__":
-    {"continue": continue_queue, "refresh": refresh, "pick": pick, "work": work, "publish": publish, "remind": remind}[sys.argv[1]]()
+    {"continue": continue_queue, "refresh": refresh, "pick": pick, "work": work, "publish": publish, "remind": remind,
+     "backup": backup}[sys.argv[1]]()

@@ -1,0 +1,37 @@
+# When Claude does not review an easy task within five minutes, Codex does. Nothing here runs code from a project branch.
+name: Worker review
+on:
+  workflow_run:
+    workflows: [Worker]
+    types: [completed]
+  issue_comment:
+    types: [created, edited]
+permissions: {}
+jobs:
+  backup:
+    if: >-
+      github.event_name == 'workflow_run' || github.event.issue.pull_request &&
+      github.event.comment.user.login == 'chatgpt-codex-connector[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: worker-review-${{ github.event_name }}
+      queue: max  # A cancelled run would send an email.
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write  # Shows Brain which workflow asks.
+      issues: write
+      statuses: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/worker/worker.py backup
