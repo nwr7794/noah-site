@@ -5,6 +5,7 @@ on:
     branches: [claude/project-thread-eo3391]
 permissions:
   pull-requests: write
+  contents: write
   issues: write
 jobs:
   ask:
@@ -18,4 +19,5 @@ jobs:
             n=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=nwr7794:$GITHUB_REF_NAME" --jq '.[0].number // empty')
             [ -n "$n" ] && break; sleep 5
           done
-          gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body='@codex review'
+          id=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq .node_id)
+          gh api graphql -f id="$id" -f query='mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}'
