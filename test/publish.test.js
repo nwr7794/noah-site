@@ -46,9 +46,25 @@ test('a new preview replaces a private post but never a public one', async () =>
   assert.equal((await site.get('/real-title')).status, 404);
   assert.equal((await site.post('/api/publish', { source: 'notion:flow' }, { Origin: site.origin })).status, 403);
   assert.equal((await site.post('/api/publish', { source: 'notion:none' }, headers)).status, 404);
-  assert.equal((await site.post('/api/publish', { source: 'notion:flow' }, headers)).status, 200);
+  assert.equal((await site.post('/api/publish', { source: 'notion:flow', revision: second.revision }, headers)).status, 200);
   assert.match(await (await site.get('/real-title')).text(), /Better/);
   assert.equal((await site.post('/api/posts', { ...page, markdown: 'Worse' }, headers)).status, 409);
+});
+
+test('only the exact preview that was confirmed can be published', async () => {
+  const page = { ...draft, source: 'notion:exact', title: 'Exact', update: 'private' };
+  const save = async markdown => (await (await site.post('/api/posts', { ...page, markdown }, headers)).json()).revision;
+  const publish = async revision => (await site.post('/api/publish', { source: page.source, revision }, headers)).status;
+  const first = await save('Draft A');
+  const second = await save('Draft B');
+  for (const wrong of [first, undefined, null, '']) assert.equal(await publish(wrong), 412);
+  assert.equal((await site.get('/exact')).status, 404);
+  assert.equal(await publish(second), 200);
+  assert.equal(await publish(second), 200); // A repeat after a lost answer.
+  assert.match(await (await site.get('/exact')).text(), /Draft B/);
+  // Any later change of the text ends the old approval too.
+  await site.post('/api/posts', { ...page, markdown: 'Draft C', update: true }, headers);
+  assert.equal(await publish(second), 412);
 });
 
 test('a post cannot take the address of a page or another post', async () => {
@@ -84,12 +100,12 @@ test('WordPress markup becomes plain HTML with local links and images', () => {
 
 test('history keeps published text once per change, including a return to older text', async () => {
   const page = { ...draft, source: 'notion:versions', title: 'Versions', html: '<p>First</p>' };
-  const { id } = await (await site.post('/api/posts', page, headers)).json();
+  const { id, revision } = await (await site.post('/api/posts', page, headers)).json();
   const versions = async () => (await site.db.prepare(
     'SELECT html FROM post_versions WHERE post = ? ORDER BY id').bind(id).all()).results.map(row => row.html);
   assert.deepEqual(await versions(), []);
   for (let i = 0; i < 2; i++) {
-    assert.equal((await site.post('/api/publish', { source: page.source }, headers)).status, 200);
+    assert.equal((await site.post('/api/publish', { source: page.source, revision }, headers)).status, 200);
   }
   assert.deepEqual(await versions(), [page.html]);
   const second = '<p>Second</p>';

@@ -32,6 +32,7 @@ async function freeSlug(env, wanted, self = 0) {
 // A new post is private unless `public` is true. An existing post keeps its visibility, and changes only with:
 // - `update: true`: new text at the same address (the WordPress import)
 // - `update: 'private'`: a new preview, refused once the post is public. Its address follows the title.
+// The reply has a new `revision` for this exact text. Publishing needs it.
 async function savePost(request, env) {
   const post = await request.json().catch(() => ({}));
   if (!/^(wordpress|notion):[\w-]+$/.test(post.source || '')) return bad('source must be wordpress:<id> or notion:<id>');
@@ -41,29 +42,34 @@ async function savePost(request, env) {
   if (!html.trim()) return bad('The post is empty');
   const title = post.title.trim();
   const tags = JSON.stringify(post.tags || []);
+  const revision = crypto.randomUUID();
 
   const old = await env.DB.prepare('SELECT id, slug, public FROM posts WHERE source = ?').bind(post.source).first();
   const preview = post.update === 'private';
   if (old && post.update !== true && !(preview && !old.public)) return reply({ error: 'Already on the site', ...old }, 409);
   if (old) {
     const slug = preview ? await freeSlug(env, slugify(title), old.id) : old.slug;
-    const steps = [env.DB.prepare('UPDATE posts SET slug = ?, title = ?, date = ?, html = ?, tags = ?, updated = CURRENT_TIMESTAMP WHERE id = ?')
-      .bind(slug, title, post.date, html, tags, old.id)];
+    const steps = [env.DB.prepare('UPDATE posts SET slug = ?, title = ?, date = ?, html = ?, tags = ?, revision = ?, updated = CURRENT_TIMESTAMP WHERE id = ?')
+      .bind(slug, title, post.date, html, tags, revision, old.id)];
     if (preview) steps.push(env.DB.prepare('DELETE FROM images WHERE post = ?').bind(old.id)); // The preview sends them again.
     await env.DB.batch(steps);
-    return reply({ ...old, slug });
+    return reply({ ...old, slug, revision });
   }
   const slug = await freeSlug(env, slugify(post.slug || title));
-  const added = await env.DB.prepare('INSERT INTO posts (slug, title, date, html, public, tags, source) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, slug, public')
-    .bind(slug, title, post.date, html, post.public === true ? 1 : 0, tags, post.source).first();
+  const added = await env.DB.prepare('INSERT INTO posts (slug, title, date, html, public, tags, source, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, slug, public, revision')
+    .bind(slug, title, post.date, html, post.public === true ? 1 : 0, tags, post.source, revision).first();
   return reply(added, 201);
 }
 
-// {source}. Safe to repeat.
+// {source, revision}. Safe to repeat. The database compares the revision as it publishes,
+// so a newer preview is never published on the word given for an older one.
 async function publishPost(request, env) {
-  const { source } = await request.json().catch(() => ({}));
-  const post = await env.DB.prepare('UPDATE posts SET public = 1, updated = CURRENT_TIMESTAMP WHERE source = ? RETURNING id, slug, public').bind(source ?? '').first();
-  return post ? reply(post) : bad('No such post', 404);
+  const { source, revision } = await request.json().catch(() => ({}));
+  const post = await env.DB.prepare('UPDATE posts SET public = 1, updated = CURRENT_TIMESTAMP WHERE source = ? AND revision = ? RETURNING id, slug, public')
+    .bind(String(source), String(revision)).first();
+  if (post) return reply(post);
+  const known = await env.DB.prepare('SELECT 1 FROM posts WHERE source = ?').bind(String(source)).first();
+  return known ? bad('Not the latest preview', 412) : bad('No such post', 404);
 }
 
 async function saveImage(request, env, name, type) {
